@@ -1,0 +1,1678 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>👔3D彼シャツシミュレーター</title>
+    <meta name="description" content="2人の身長を入力して、身長差・体格差のある彼シャツのサイズ感を比較できます。">
+    <style>
+        :root { --panel-width: 300px; }
+        body { margin: 0; font-family: 'Helvetica Neue', Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif; background: #ffffff; overflow: hidden; }
+        #ui-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            width: var(--panel-width);
+            max-height: calc(100vh - 20px);
+            max-height: calc(100dvh - 20px);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            padding-bottom: 40px;
+            border-radius: 15px;
+            z-index: 100;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-y;
+            border: 1px solid rgba(255,255,255,0.3);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            box-sizing: border-box;
+            transition: all 0.2s ease-out;
+        }
+        #canvas-container { width: 100vw; height: 100vh; cursor: move; touch-action: none; }
+
+        @media screen and (max-width: 480px) {
+            :root { --panel-width: calc(100vw - 20px); }
+            #ui-panel { left: 10px; right: 10px; }
+        }
+
+        @media screen and (orientation: landscape) and (max-height: 500px) {
+            :root { --panel-width: 280px; }
+            #ui-panel { top: 5px; left: 5px; padding: 10px; max-height: calc(100vh - 10px); }
+            .panel-header .app-title { font-size: 0.9rem; }
+            .panel-header { top: -10px; margin: -10px -10px 10px -10px; padding-left: 10px; padding-right: 10px; }
+            .input-group { padding: 8px; margin-bottom: 5px; }
+        }
+
+        #ui-panel.collapsed {
+            max-height: none !important;
+            padding: 8px 10px !important;
+            overflow: hidden !important;
+            width: auto;
+            max-width: calc(100vw - 20px);
+        }
+        /* 閉じた時はタイトルを隠し「設定を表示」ピルだけ残す（公開済みシミュレーターと同じ） */
+        #ui-panel.collapsed .app-title { display: none !important; }
+        #ui-panel.collapsed .panel-header {
+            margin: 0 !important;
+            padding: 0 !important;
+            border-bottom: none !important;
+            position: static !important;
+        }
+
+        @media screen and (max-width: 480px) {
+            #ui-panel.collapsed { right: auto; }
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            user-select: none;
+            gap: 10px;
+            position: sticky;
+            top: -15px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 0;
+            margin: -15px -15px 10px -15px;
+            padding-left: 15px;
+            padding-right: 15px;
+            z-index: 10;
+            border-bottom: 1px solid rgba(0,0,0,0.05);
+        }
+        #toggle-text {
+            font-size: 12px;
+            font-weight: bold;
+            color: #666;
+            background: #eee;
+            padding: 4px 8px;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+        .collapsed #ui-content { display: none; }
+
+        .app-title {
+            font-size: 0.98rem;
+            margin: 0;
+            color: #333;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+        .app-description { font-size: 11px; color: #777; margin-top: 8px; margin-bottom: 5px; line-height: 1.5; text-align: center; }
+        .app-note { font-size: 10px; color: #aaa; margin-bottom: 12px; line-height: 1.4; text-align: center; }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; margin-bottom: 10px; }
+        .group-a { background: #fff5f0; border: 1px solid #ffe0d0; }
+        .group-b { background: #f0f7ff; border: 1px solid #d0e7ff; }
+        .group-layout { background: #f9f9f9; border: 1px solid #eee; }
+        .section-header { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+        .section-header strong { font-size: 15px; color: #444; }
+        .input-row { display: flex; gap: 8px; align-items: flex-end; width: 100%; }
+        .input-item { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+        .hint { font-size: 10px; color: #999; margin-bottom: 2px; font-weight: bold; }
+        input, select { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; background: white; color: #333; width: 100%; box-sizing: border-box; }
+
+        input[type="number"]::-webkit-outer-spin-button,
+        input[type="number"]::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+        .color-picker { width: 100%; height: 38px; border: 2px solid #999; border-radius: 4px; cursor: pointer; padding: 0; background: none; appearance: none; -webkit-appearance: none; }
+
+        .switch-btn { width: 100%; padding: 12px; background: #333; color: white; border: none; border-radius: 25px; font-weight: bold; cursor: pointer; transition: 0.2s; font-size: 14px; -webkit-tap-highlight-color: transparent; margin-bottom: 10px; }
+        .switch-btn:active { background: #000; transform: scale(0.98); }
+        .swap-btn { margin-bottom: 5px; }
+
+        .share-btn {
+            width: 100%; padding: 12px; background: #000; color: white; border: none; border-radius: 10px;
+            font-weight: bold; cursor: pointer; transition: 0.2s; font-size: 13px;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            text-decoration: none; margin-top: 10px;
+        }
+        .share-btn:active { transform: scale(0.98); opacity: 0.8; }
+
+        .other-tools-link { margin-top: 20px; padding: 10px; background: #f9f9f9; border-radius: 10px; text-align: center; }
+        .other-tools-link a { text-decoration: none; color: #333; font-size: 12px; font-weight: bold; border: 2px solid #333; padding: 8px 15px; border-radius: 30px; display: inline-block; transition: 0.3s; margin: 4px; }
+        .other-tools-link a:hover { background: #333; color: #fff; }
+
+        .usage-notes { font-size: 10px; color: #999; margin-top: 12px; line-height: 1.5; text-align: center; }
+
+        .info-box { background: #ffffff; padding: 15px; border-radius: 12px; margin-top: 12px; border: 1px solid #eee; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02); }
+        .info-row { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; }
+        .info-row:not(:last-child) { border-bottom: 1px dashed #eee; margin-bottom: 4px; }
+        .info-label { color: #555; font-size: 12px; font-weight: bold; display: flex; align-items: center; gap: 4px; }
+        .info-value { font-weight: 800; font-size: 18px; color: #2c3e50; font-variant-numeric: tabular-nums; text-align: right; }
+        .info-value.text { font-size: 14px; }
+        .unit { font-size: 11px; margin-left: 3px; color: #7f8c8d; font-weight: normal; }
+
+        /* 右下の名前・身長ラベル（3DスプライトではなくHTMLオーバーレイ。
+           見た目は視点ラベル（view-label）と全く同じ黒い半透明ピル＋白文字。
+           設定パネルを閉じても見え、ドラッグ操作の邪魔をしない） */
+        #name-labels {
+            position: absolute;
+            bottom: 20px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 90;
+            pointer-events: none;
+            line-height: 1.6;
+            max-width: min(70vw, 320px);
+            box-sizing: border-box;
+        }
+        #name-labels div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* 正面ボタン（3D身長比較ツールと同じ見た目。右下ラベルの上に積む） */
+        #front-btn {
+            position: absolute; bottom: 86px; right: 15px; z-index: 90;
+            background: rgba(0,0,0,0.7); color: white; border: none;
+            padding: 8px 16px; border-radius: 20px;
+            font-size: 12px; font-weight: bold; font-family: inherit;
+            cursor: pointer; -webkit-tap-highlight-color: transparent;
+        }
+        #front-btn:active { transform: scale(0.96); }
+
+    </style>
+</head>
+<body>
+
+<div id="ui-panel">
+    <div class="panel-header" onclick="togglePanel()">
+        <h1 class="app-title">👔3D彼シャツシミュレーター</h1>
+        <span id="toggle-text">閉じる</span>
+    </div>
+
+    <div id="ui-content">
+        <p class="app-description">身長差・体格差で彼シャツのサイズ感が分かります。</p>
+        <p class="app-note">※あくまで目安だから参考程度にね😘</p>
+
+        <div class="input-group group-a">
+            <div class="section-header"><strong>A (着る人)</strong></div>
+            <div class="input-row">
+                <div class="input-item"><span class="hint">名前</span><input type="text" id="nameA" placeholder="名前A" oninput="window.updateScene&&updateScene()"></div>
+                <div class="input-item" style="flex: 0.6;"><span class="hint">性別</span><select id="genderA" onchange="window.updateScene&&updateScene()"><option value="male">男</option><option value="female" selected>女</option></select></div>
+            </div>
+            <div class="input-row">
+                <div class="input-item"><span class="hint">身長 (cm)</span><input type="number" id="heightA" value="158" step="0.1" oninput="window.updateScene&&updateScene()"></div>
+                <div class="input-item" style="flex: 0.35;"><span class="hint">肌の色</span><input type="color" id="colorBody" class="color-picker" value="#ffcc99" oninput="window.updateScene&&updateScene()"></div>
+            </div>
+        </div>
+
+        <div class="input-group group-b">
+            <div class="section-header"><strong>B (貸す人)</strong></div>
+            <div class="input-row">
+                <div class="input-item"><span class="hint">名前</span><input type="text" id="nameB" placeholder="名前B" oninput="window.updateScene&&updateScene()"></div>
+                <div class="input-item" style="flex: 0.6;"><span class="hint">性別</span><select id="genderB" onchange="window.updateScene&&updateScene()"><option value="male" selected>男</option><option value="female">女</option></select></div>
+            </div>
+            <div class="input-row">
+                <div class="input-item"><span class="hint">身長 (cm)</span><input type="number" id="heightB" value="171.5" step="0.1" oninput="window.updateScene&&updateScene()"></div>
+                <div class="input-item" style="flex: 0.35;"><span class="hint">シャツ色</span><input type="color" id="colorShirt" class="color-picker" value="#e3efff" oninput="window.updateScene&&updateScene()"></div>
+            </div>
+        </div>
+
+        <div class="input-group group-layout">
+            <div class="section-header"><strong>姿勢</strong></div>
+            <div class="input-item">
+                <select id="modeSelect" onchange="window.updateScene&&updateScene()">
+                    <option value="stand" selected>立つ</option>
+                    <option value="wave">袖を振る</option>
+                    <option value="sit">座る</option>
+                    <option value="cheek">頬杖ついて足パタパタ</option>
+                    <option value="gym">体育座り</option>
+                    <option value="stretch">背伸び</option>
+                    <option value="lying">寝転がる</option>
+                </select>
+            </div>
+        </div>
+
+        <div style="padding: 0 5px;">
+            <button class="switch-btn swap-btn" onclick="swapAB()">⇄ 着る人と貸す人を入れ替える</button>
+        </div>
+
+        <div id="info-container">
+            <div class="info-box" id="info"></div>
+            <button class="share-btn" onclick="shareToX()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg>で結果をシェアする
+            </button>
+            <div class="other-tools-link">
+                <p style="font-size: 10px; color: #888; margin-bottom: 8px;">こちらもチェック❣🤩</p>
+                <a href="https://qwertyaz111.github.io/my-site-hub/">体格差シミュレーター一覧</a>
+            </div>
+            <div class="usage-notes">
+                スクショ投稿や加工、トレース等はご自由にお楽しみください。<br>
+                ※営利目的や商用利用はご遠慮ください。
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="canvas-container"></div>
+
+<div id="name-labels">
+    <div class="label-a" id="labelA">着る人: A (158.0cm)</div>
+    <div class="label-b" id="labelB">貸す人: B (171.5cm)</div>
+</div>
+<button type="button" id="front-btn" onclick="resetFront()">↻ 正面から</button>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.158.0/build/three.module.js';
+
+let scene, camera, renderer, clock;
+let personB, walkGroup, chairGroup, sleeveGroup;
+let lenderDims = null; // 貸す人はマネキンを表示せず、シャツ寸法だけ使う
+let shirtInfo = null;
+let armDirsB = null;
+let currentMode = 'stand';
+let poseBaseY = 0; // ポーズごとの体の上下オフセット（床ポーズで腰を落とす分）
+let flatZoomApplied = false;
+
+// ポーズごとの裾の垂れ（sit係数）・カメラ注視点の高さ（身長比）・腰の落とし量。
+// baseY は着る人の寸法から決めるので、身長が変わっても床に合う。
+const POSES = {
+    stand:   { sit: 0,    center: 0.58 },
+    wave:    { sit: 0,    center: 0.58 },
+    sit:     { sit: 1,    center: 0.47, chair: true },
+    cheek:   { sit: 0,    center: 0.17, centerZ: -0.04, flat: true, prone: true }, // うつ伏せ両手頬杖
+    gym:     { sit: 0.7,  center: 0.34, baseY: b => -(b.legH - b.height * 0.006) }, // お尻（胴体下端）が床に接地する高さ
+    stretch: { sit: 0,    center: 0.62 },
+    lying:   { sit: 0,    center: 0.14, centerZ: -0.08, flat: true, supine: true }, // 仰向け
+};
+// 初期表示は真正面（3D身長比較ツールの正面と同じく x=0, y=0）
+const DEFAULT_ROT_3RD = { x: 0, y: 0 };
+let rotation = { x: DEFAULT_ROT_3RD.x, y: DEFAULT_ROT_3RD.y }, camDist = 3.0, isDragging = false, previousTouch = null, initialPinchDist = null;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff);
+
+    camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 1000);
+    camera.rotation.order = 'YXZ';
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    // 正本（お姫様抱っこ版）と同じく半球光のみ（平行光を足すと陰影が硬くなり色がくすむ）。地面色だけ明るくして下側の沈みを和らげる
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xbbbbbb, 2.5));
+    scene.add(new THREE.GridHelper(200, 400, 0xeeeeee, 0xf5f5f5));
+
+    walkGroup = new THREE.Group();
+    scene.add(walkGroup);
+    clock = new THREE.Clock();
+
+    setupControls();
+    window.addEventListener('resize', onWindowResize);
+
+    window.updateScene = updateScene;
+    window.swapAB = swapAB;
+    window.shareToX = shareToX;
+    // 正面ボタン（3D身長比較ツールと同じくカメラを正面へ戻す。
+    // うつ伏せ頬杖は顔が見える低めの正面、仰向けは顔と体が見える上寄りの正面）
+    window.resetFront = () => {
+        // 頬杖は顔の向き（上向き11°）に、仰向けは顔の向き（上・足側へ15°）に
+        // カメラを真正面から合わせる。通常ポーズは x=0, y=0 の真正面。
+        const front = { cheek: { x: 0.197, y: 0 }, lying: { x: 1.30, y: Math.PI } }[currentMode] || { x: 0, y: 0 };
+        rotation.x = front.x; rotation.y = front.y;
+    };
+    window.togglePanel = () => {
+        const panel = document.getElementById('ui-panel');
+        const text = document.getElementById('toggle-text');
+        panel.classList.toggle('collapsed');
+        text.innerText = panel.classList.contains('collapsed') ? '設定を表示' : '閉じる';
+    };
+
+    document.querySelectorAll('#ui-panel input, #ui-panel select').forEach(element => {
+        element.addEventListener('blur', () => {
+            const panel = document.getElementById('ui-panel');
+            if (panel) panel.scrollTop = 0;
+            window.scrollTo(0, 0);
+        });
+    });
+
+    updateScene();
+    animate();
+}
+
+function onWindowResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function swapAB() {
+    ['name', 'gender', 'height'].forEach(field => {
+        const elA = document.getElementById(field + 'A');
+        const elB = document.getElementById(field + 'B');
+        const tmp = elA.value;
+        elA.value = elB.value;
+        elB.value = tmp;
+        elA.dispatchEvent(new Event('input', { bubbles: true }));
+        elB.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    updateScene();
+}
+
+function bodyDimensions(heightCm, gender) {
+    const h = heightCm * 0.01;
+    const headH = h * 0.13;
+    const neckH = h * 0.05;
+    const torsoH = h * 0.37;
+    const legH = h * 0.45;
+    const eyeY = h * 0.94;
+    const torsoW = (gender === 'male' ? 0.26 : 0.21) * (h / 1.7);
+    const torsoDepth = torsoW * 0.5;
+    const armThickness = torsoW * 0.3;
+    const shoulderW = (torsoW * 0.5) + (armThickness * 0.2);
+    const shoulderY = legH + torsoH - (torsoW * 0.15);
+    const armLen = h * 0.38;
+    // 手長は手の大きさ比較シミュレーターの推定式（cm→m）
+    const handLen = (gender === 'male' ? heightCm * 0.096 + 2.0 : heightCm * 0.088 + 2.7) / 100;
+    return {
+        height: h, eyeY: eyeY, depth: torsoDepth, width: torsoW,
+        armThick: armThickness, legH: legH, torsoH: torsoH, headH: headH, neckH: neckH,
+        shoulderW: shoulderW, shoulderY: shoulderY, armLen: armLen, handLen: handLen, gender: gender
+    };
+}
+
+function createMannequin(color, heightCm, gender, name, role) {
+    const group = new THREE.Group();
+    const dims = bodyDimensions(heightCm, gender);
+    const h = dims.height;
+    // 着る人のマネキンは不透明（シャツ側だけ少し透かす）
+    const bodyMat = new THREE.MeshPhongMaterial({ color: color, transparent: false, opacity: 1 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+
+    const { headH, neckH, torsoH, legH, eyeY } = dims;
+    const torsoW = dims.width;
+    const torsoDepth = dims.depth;
+
+    const headBox = new THREE.Group();
+    headBox.position.y = eyeY;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.8, 24, 18), bodyMat);
+    head.position.y = (h - headH * 0.5) - eyeY;
+    headBox.add(head);
+    [-1, 1].forEach(side => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.12, 12, 12), eyeMat);
+        eye.position.set(side * (headH * 0.28), 0, (headH * 0.7));
+        headBox.add(eye);
+    });
+    group.add(headBox);
+    group.headParts = headBox;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(headH * 0.3, headH * 0.3, neckH, 16), bodyMat);
+    neck.position.y = h - headH - (neckH * 0.5);
+    group.add(neck);
+
+    const torsoGeo = new THREE.BoxGeometry(torsoW, torsoH, torsoDepth);
+    // 肩先へ向けて胴体上端の角を落とし、シャツの肩線から肌が覗かないようにする
+    const torsoPos = torsoGeo.attributes.position;
+    for (let i = 0; i < torsoPos.count; i++) {
+        if (torsoPos.getY(i) > 0) {
+            torsoPos.setX(i, torsoPos.getX(i) * 0.78);
+            torsoPos.setZ(i, torsoPos.getZ(i) * 0.82);
+        }
+    }
+    torsoGeo.computeVertexNormals();
+    const torso = new THREE.Mesh(torsoGeo, bodyMat);
+    torso.position.y = legH + (torsoH * 0.5);
+    group.add(torso);
+    group.torsoMesh = torso;
+
+    group.arms = [];
+    const armThickness = dims.armThick;
+    const shoulderW = dims.shoulderW;
+    const shoulderY = dims.shoulderY;
+    const armLen = dims.armLen;
+
+    [-1, 1].forEach(side => {
+        const anchor = new THREE.Group();
+        anchor.position.set(side * shoulderW, shoulderY, 0);
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(armThickness, armLen, torsoW * 0.3), bodyMat);
+        mesh.position.y = -armLen * 0.5;
+        anchor.add(mesh);
+        group.add(anchor);
+        group.arms.push(anchor);
+    });
+
+    group.legs = [];
+    [-1, 1].forEach(side => {
+        const anchor = new THREE.Group();
+        anchor.position.set(side * (torsoW * 0.25), legH, 0);
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(torsoW * 0.4, legH, torsoW * 0.4), bodyMat);
+        mesh.position.y = -legH * 0.5;
+        anchor.add(mesh);
+        group.add(anchor);
+        group.legs.push(anchor);
+    });
+
+    group.bodyMat = bodyMat;
+    group.userData = { ...dims, role: role };
+    return group;
+}
+
+function addJoint(anchor, topTrim = 0) {
+    const mesh = anchor.children[0];
+    const half = mesh.geometry.parameters.height / 2;
+    // 腕は肩関節の少し下から描き、上端の角が肩線より上へ覗かないようにする
+    mesh.scale.y = (half - topTrim) / (half * 2);
+    mesh.position.y = -(topTrim + half) / 2;
+    const joint = new THREE.Group();
+    joint.position.y = -half;
+    const lower = new THREE.Mesh(mesh.geometry, mesh.material);
+    lower.scale.y = 0.5;
+    lower.position.y = -half / 2;
+    joint.add(lower);
+    anchor.add(joint);
+    anchor.joint = joint;
+    anchor.half = half;
+}
+
+// ===== 手モデル（ほっぺ包みシミュレーターの造形を流用） =====
+// 単位はcm。原点は手首、+Yが指先方向、手のひら面は-Z側、親指は+X側。
+const HAND_BASE = 19.19; // 造形上の手首から中指先までの実寸（掌10.0+中指の投影+指半径）。推定式の手長に実寸を合わせる
+const HAND_PALM = { w: 8.4, l: 10.2, t: 2.6 };
+const HAND_FING = [
+    { x: 2.7,  L: [3.9, 2.3, 1.9], r: 0.70 },
+    { x: 0.9,  L: [4.4, 2.7, 2.0], r: 0.72 },
+    { x: -0.9, L: [4.1, 2.5, 2.0], r: 0.68 },
+    { x: -2.7, L: [3.2, 1.9, 1.8], r: 0.60 }
+];
+const HAND_CURL = [85, 100, 65];
+HAND_FING.forEach(f => { f.z = -(HAND_PALM.t / 2 - f.r); });
+const HAND_THUMB_L = [4.4, 3.0, 2.4], HAND_THUMB_RS = [0.95, 0.9, 0.82];
+const HAND_THUMB_BASE = [1.8, 0.8, 0.0];
+
+function roundedPalmGeo(w, h, d, r, seg) {
+    const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg);
+    const p = g.attributes.position, n = g.attributes.normal;
+    const v = new THREE.Vector3(), c = new THREE.Vector3(), dv = new THREE.Vector3();
+    const hw = w / 2 - r, hh = h / 2 - r, hd = d / 2 - r;
+    for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        c.set(Math.max(-hw, Math.min(hw, v.x)), Math.max(-hh, Math.min(hh, v.y)), Math.max(-hd, Math.min(hd, v.z)));
+        dv.copy(v).sub(c);
+        if (dv.length() > 1e-6) { dv.normalize(); n.setXYZ(i, dv.x, dv.y, dv.z); v.copy(c).addScaledVector(dv, r); }
+        const t = (v.y + h / 2) / h;
+        v.x *= 0.8 + 0.2 * Math.min(1, t * 1.5);
+        p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.translate(0, h / 2, 0);
+    return g;
+}
+
+function handFingerPts(i) {
+    const f = HAND_FING[i];
+    const curl = [0.10, 0.13, 0.17, 0.22][i];
+    const spread = [3, 0.5, -2, -5][i] * Math.PI / 180;
+    const base = new THREE.Vector3(f.x, HAND_PALM.l - 0.2, f.z);
+    const pts = [base];
+    let m = new THREE.Matrix4().makeRotationX(-HAND_CURL[0] * Math.PI / 180 * curl)
+        .multiply(new THREE.Matrix4().makeRotationZ(-spread));
+    for (let j = 0; j < 3; j++) {
+        if (j > 0) m = m.clone().multiply(new THREE.Matrix4().makeRotationX(-HAND_CURL[j] * Math.PI / 180 * curl));
+        const dir = new THREE.Vector3(0, 1, 0).applyMatrix4(m);
+        pts.push(pts[j].clone().addScaledVector(dir, f.L[j]));
+    }
+    return pts;
+}
+
+function handThumbPts() {
+    const t = 0.15;
+    const base = new THREE.Vector3(...HAND_THUMB_BASE);
+    const pts = [base];
+    let m = new THREE.Matrix4().makeRotationX(-0.12)
+        .multiply(new THREE.Matrix4().makeRotationZ(-0.75))
+        .multiply(new THREE.Matrix4().makeRotationX(-50 * Math.PI / 180 * t));
+    for (let j = 0; j < 3; j++) {
+        if (j === 1) m = m.clone().multiply(new THREE.Matrix4().makeRotationX(-55 * Math.PI / 180 * t));
+        if (j === 2) m = m.clone().multiply(new THREE.Matrix4().makeRotationX(-70 * Math.PI / 180 * t));
+        const dir = new THREE.Vector3(0, 1, 0).applyMatrix4(m);
+        pts.push(pts[j].clone().addScaledVector(dir, HAND_THUMB_L[j]));
+    }
+    return pts;
+}
+
+function addHands(person) {
+    const dims = person.userData;
+    // ほっぺ包み版と同じ手の大きさ推定式
+    const handCm = dims.gender === 'male' ? dims.height * 100 * 0.096 + 2.0 : dims.height * 100 * 0.088 + 2.7;
+    const k = Math.min(30, Math.max(9, handCm)) / HAND_BASE;
+    const palmGeo = roundedPalmGeo(HAND_PALM.w, HAND_PALM.l, HAND_PALM.t, 1.0, 8);
+    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1);
+    const sphGeo = new THREE.SphereGeometry(1, 14, 10);
+    const setSeg = (group, a, b, r) => {
+        const dir = b.clone().sub(a), len = dir.length() || 1e-6;
+        const mesh = new THREE.Mesh(cylGeo, person.bodyMat);
+        mesh.position.copy(a).add(b).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(UP, dir.divideScalar(len));
+        mesh.scale.set(r, len, r);
+        group.add(mesh);
+    };
+    const setSph = (group, p, r) => {
+        const mesh = new THREE.Mesh(sphGeo, person.bodyMat);
+        mesh.position.copy(p);
+        mesh.scale.setScalar(r);
+        group.add(mesh);
+    };
+    person.hands = [-1, 1].map(side => {
+        const group = new THREE.Group();
+        group.add(new THREE.Mesh(palmGeo, person.bodyMat));
+        for (let i = 0; i < 4; i++) {
+            const pts = handFingerPts(i), r = HAND_FING[i].r;
+            for (let j = 0; j < 3; j++) setSeg(group, pts[j], pts[j + 1], r);
+            for (let j = 0; j < 4; j++) setSph(group, pts[j], r);
+        }
+        const tp = handThumbPts();
+        for (let j = 0; j < 3; j++) setSeg(group, tp[j], tp[j + 1], HAND_THUMB_RS[j]);
+        for (let j = 0; j < 4; j++) setSph(group, tp[j], HAND_THUMB_RS[Math.min(j, 2)]);
+        const s = 0.01 * k;
+        // side=-1は右手なので、ほっぺ包み版のflipと同じくXを反転して親指を内側へ
+        group.scale.set(side < 0 ? -s : s, s, s);
+        person.add(group);
+        return { side, group };
+    });
+}
+
+function updateHands() {
+    if (!personB || !personB.hands || !armDirsB) return;
+    const b = personB.userData;
+    const half = b.armLen / 2;
+    personB.hands.forEach((hand, i) => {
+        const side = hand.side;
+        const shoulder = new THREE.Vector3(side * b.shoulderW, b.shoulderY, 0);
+        const elbow = shoulder.clone().addScaledVector(armDirsB[i].upper, half);
+        const wrist = elbow.clone().addScaledVector(armDirsB[i].lower, half);
+        // 指先方向は前腕の延長。手のひらの向きはモードごとに自然な側へ向ける。
+        let fingerDir = armDirsB[i].lower.clone().normalize();
+        let palmNormal;
+        if (currentMode === 'wave' && side === 1) {
+            palmNormal = new THREE.Vector3(0, 0, 1);
+        } else if (currentMode === 'stretch') {
+            palmNormal = new THREE.Vector3(-side * 0.3, 0.85, 0.45); // 組んだ手の掌を上へ
+        } else if (currentMode === 'cheek') {
+            // ほっぺ包みと同じ包み方を顔座標から体のローカル座標へ移したもの：
+            // 掌は頭中心を向き、指は顔に沿って上（画面の上）へ流れる。
+            fingerDir = new THREE.Vector3(side * 0.22, -0.08, -1.0).normalize();
+            palmNormal = new THREE.Vector3(-side * 0.72, -0.52, -0.46);
+        } else if (currentMode === 'lying') {
+            // 左手は鼻・口元、右手は脚の間（太ももの付け根）で、どちらも掌は下向き
+            palmNormal = new THREE.Vector3(0, -0.15, -1);
+        } else if (currentMode === 'gym') {
+            palmNormal = new THREE.Vector3(-side * 0.6, -0.1, -0.6);
+        } else if (currentMode === 'sit') {
+            // お座りシミュレーターと同じく、掌を太ももの上に伏せて指を膝側へ
+            fingerDir = new THREE.Vector3(-side * 0.04, -0.10, 1).normalize();
+            palmNormal = new THREE.Vector3(0, -1, 0.08);
+        } else {
+            palmNormal = new THREE.Vector3(-side * 0.9, 0, 0.35);
+        }
+        const yAxis = fingerDir;
+        const zAxis = palmNormal.clone().multiplyScalar(-1)
+            .addScaledVector(yAxis, palmNormal.dot(yAxis)).normalize();
+        const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+        zAxis.crossVectors(xAxis, yAxis).normalize();
+        hand.group.position.copy(wrist);
+        hand.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+    });
+}
+
+function aim(node, dir) {
+    const d = dir.clone().normalize();
+    node.quaternion.setFromUnitVectors(DOWN, d);
+}
+
+function aimLimb(anchor, dirUpper, dirLower) {
+    aim(anchor, dirUpper);
+    const inv = anchor.quaternion.clone().invert();
+    aim(anchor.joint, dirLower.clone().normalize().applyQuaternion(inv));
+}
+
+function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
+    const group = new THREE.Group();
+    const baseColor = new THREE.Color(shirtColorHex);
+    const darkColor = baseColor.clone().multiplyScalar(0.78);
+    // 布らしく艶を消し、わずかな自己発光で設定色が明るく見えるようにする。
+    // シャツは少し透過させて体のシルエットがうっすら透けるようにする。
+    // depthWriteを有効にして袖・身頃・部品同士の前後関係が逆転しないようにし、
+    // 身頃・袖は表面だけ描く（FrontSide）ことで裏面との二重描画による濃淡のムラを避ける。
+    const SHIRT_OPACITY = 0.88;
+    const mkMat = (col, side, emissiveK) => new THREE.MeshPhongMaterial({ color: col, emissive: col.clone().multiplyScalar(emissiveK), specular: 0x000000, side: side, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+    const shirtMat = new THREE.MeshPhongMaterial({ color: baseColor.clone().multiplyScalar(0.94), emissive: baseColor.clone().multiplyScalar(0.32), specular: 0x000000, side: THREE.FrontSide, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+    const darkMat = new THREE.MeshPhongMaterial({ color: darkColor, emissive: darkColor.clone().multiplyScalar(0.35), specular: 0x000000, side: THREE.DoubleSide, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+    // 空洞の内面: 埋めたり塞いだりせず、筒の裏面だけを表地と同じ色・自己発光で
+    // 描く。真っ白にはせず、胴体でシャツ越しに見える色と揃える。
+    const liningMat = new THREE.MeshPhongMaterial({ color: baseColor.clone().multiplyScalar(0.94), emissive: baseColor.clone().multiplyScalar(0.32), specular: 0x000000, side: THREE.BackSide, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+    // 襟・カフス・前立て・縫い目用（身頃より僅かに濃い同系色）
+    const collarMat = mkMat(baseColor.clone().multiplyScalar(0.86), THREE.DoubleSide, 0.28);
+    const cuffMat = mkMat(baseColor.clone().multiplyScalar(0.88), THREE.DoubleSide, 0.34);
+    const plackMat = mkMat(baseColor.clone().multiplyScalar(0.85), THREE.DoubleSide, 0.32);
+    const seamMat = mkMat(baseColor.clone().multiplyScalar(0.80), THREE.DoubleSide, 0.30);
+
+    // 着丈 ≒ 身長の41% → 171.5cmで約70.3cm（メンズMの着丈70〜73cm相当で妥当）
+    const shirtLen = a.height * 0.41;
+    const shirtHalfW = Math.max(a.width / 2 + 0.035, b.width / 2 + 0.03);
+    const shirtHalfD = Math.max(a.depth / 2 + 0.028, b.depth / 2 + 0.03);
+    // 袖口の位置は現実のシャツ寸法で決める（マネキンの腕長0.38×身長は
+    // デフォルメで実物より長いため、そのままでは手が出すぎる）。
+    // ・シャツ肩幅 ≒ 身長の26%（男性）/24%（女性）→ 171.5cm男性で約44.6cm
+    // ・袖丈（肩の縫い目〜袖口）≒ 身長の35.5% → 171.5cmで約60.9cm（メンズM相当）
+    // ・着る人の肩先〜手首 ≒ 身長の33.5%（男性）/32%（女性）→ 158cm女性で約50.6cm
+    // 肩の縫い目が着る人の肩先より外へ落ちる分（ドロップショルダー）も
+    // 実効袖丈に加える。171.5/158では袖口が手首から約13.6cm先に来て、
+    // 手の長さ約16.6cmに対して指先だけ（約3cm）出る計算になる。
+    const shirtShoulderHalf = a.height * (a.gender === 'male' ? 0.130 : 0.120);
+    const wearerShoulderHalf = b.height * (b.gender === 'male' ? 0.130 : 0.120);
+    const shirtSleeveLen = a.height * 0.355;
+    const wearerArmLen = b.height * (b.gender === 'male' ? 0.335 : 0.320);
+    const shoulderDrop = Math.max(0, shirtShoulderHalf - wearerShoulderHalf);
+    const sleeveExcess = shirtSleeveLen + shoulderDrop - wearerArmLen;
+    // 手の長さ（ほっぺ包み版の推定式と同じ）
+    const handLen = (b.gender === 'male' ? b.height * 100 * 0.096 + 2.0 : b.height * 100 * 0.088 + 2.7) / 100;
+    // 既存の袖描画・info計算が使う形に合わせ、マネキンの腕長へ実効の余りを足す
+    const sleeveLen = b.armLen + sleeveExcess;
+    const sleeveR = Math.max(a.armThick, b.armThick) / 2 + 0.030;
+    const topY = b.legH + b.torsoH + 0.012;
+    const hemY = topY - shirtLen;
+    const neckHalfW = b.headH * 0.40;
+
+    const lapY = b.legH + b.width * 0.22;
+    const thighLen = b.legH / 2;
+    function drape(x, y, z, frontness) {
+        let p = [x, y, z];
+        if (gym && floorY !== null) {
+            // 体育座り：シャツは布として扱う。腰より下の身頃は、背中・脇側が
+            // お尻の下と床の上に挟まれて潰れて広がり（マントみたいに背後へ
+            // 真っ直ぐ垂れない）、前側は立てた太ももの上に沿って乗る。
+            const below = (b.legH + 0.035) - p[1];
+            if (below > 0) {
+                const k = Math.min(1, below / 0.145);
+                const frontK = frontness * frontness;
+                const backK = THREE.MathUtils.clamp(-p[2] / shirtHalfD, 0, 1);
+                // 背中・脇側：床の上で潰れる高さへ圧縮し、後ろ・横へ広げる
+                const puddleY = floorY + 0.010 + 0.018 * (1 - k);
+                // 前側：太ももの上面に沿う高さまで持ち上げる
+                const thighY = p[1] + 0.155 + 0.205 * k;
+                p[1] = puddleY + (thighY - puddleY) * frontK;
+                p[2] += frontK * (0.008 + 0.040 * k);
+                // 背中側は腰〜お尻に沿わせて一度内側へ寄せ、裾だけ床で後ろへ広げる
+                const backTargetZ = -shirtHalfD * (0.62 + 0.85 * k * k);
+                p[2] += (backTargetZ - p[2]) * backK * backK;
+                p[0] *= 1 + (1 - frontK) * 0.10 * k;
+            }
+            return p;
+        }
+        if (sit > 0 && frontness > 0) {
+            const d = lapY - y;
+            if (d > 0) {
+                const f = sit * Math.pow(frontness, 2);
+                const push = Math.min(d * 1.28, thighLen * 0.74);
+                // 膝の上を越えた裾は少し垂れ、両膝の間は重みで沈む
+                const sag = 0.030 * Math.exp(-Math.pow(x / 0.065, 2)) * Math.min(1, d / 0.18);
+                p = [x, y + f * d * 0.80 - f * sag, z + f * push];
+            }
+        }
+        if (sit >= 1 && p[1] < b.legH) {
+            // 椅子：裾は座面とお尻・太ももの間に挟まれて潰れ、座面の上で
+            // 横・後ろへ広がる（座面を貫通して垂れない）
+            const d = b.legH - p[1];
+            p[0] *= 1 + Math.min(0.18, d * 1.4);
+            if (p[2] < 0) p[2] *= 1 + Math.min(0.30, d * 2.2);
+            p[1] = b.legH - d * 0.12;
+        }
+        // 床ポーズでは裾が床を貫通せず、身体と床に挟まれて潰れて広がる
+        if (floorY !== null && p[1] < floorY + 0.004) {
+            p[1] = floorY + 0.004;
+            p[0] *= 1.10;
+            if (p[2] < 0) p[2] *= 1.15;
+        }
+        return p;
+    }
+
+    // 肩の傾斜（なで肩気味のドロップショルダー）→ 身頃 → 裾の広がり
+    const profile = [
+        [0.00, null, null],
+        [0.030, 0.66, 0.84],
+        [0.070, 0.90, 0.97],
+        [0.130, 0.99, 0.99],
+        [0.240, 1.00, 1.00],
+        [0.430, 0.95, 0.95],
+        [0.660, 0.94, 0.95],
+        [0.760, 0.955, 0.965],
+        [0.860, 0.98, 1.00],
+        [0.930, 1.00, 1.02],
+        [1.00, 1.02, 1.04],
+    ];
+    const SEG = 40;
+    const smooth = (x, e0, e1) => { const k = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1); return k * k * (3 - 2 * k); };
+    const ringPoint = (pi, si) => {
+        const [t, wf, df] = profile[pi];
+        const th = (si / SEG) * Math.PI * 2;
+        const c = Math.cos(th), s = Math.sin(th);
+        // シャツテール：前後は長く、脇は短く持ち上げる
+        const hemLift = shirtLen * 0.085 * Math.pow(Math.abs(c), 2.2) * Math.pow(t, 4);
+        // 肩の生え際は首元から横へなだらかに落とす。身頃の脇だけを下げ、
+        // 前後の襟元・胸の高さは変えずにドロップショルダーの肩線にする。
+        const shoulderEnvelope = smooth(t, 0.005, 0.075) * (1 - smooth(t, 0.22, 0.38));
+        const shoulderDrop = shirtLen * 0.108 * Math.pow(Math.abs(c), 3.6) * shoulderEnvelope;
+        const y = topY - t * shirtLen + hemLift - shoulderDrop;
+        let hw = wf === null ? neckHalfW : shirtHalfW * wf;
+        let hd = df === null ? neckHalfW * 0.82 : shirtHalfD * df;
+        // 布のたるみ（下に行くほど縦ジワが出る）
+        const fold = 1 + (0.008 + 0.040 * smooth(t, 0.25, 0.95)) * Math.sin(th * 7 + 1.3 * Math.sin(t * 4));
+        hw *= fold; hd *= fold;
+        const x = hw * Math.sign(c) * Math.pow(Math.abs(c), 0.68);
+        const z = hd * Math.sign(s) * Math.pow(Math.abs(s), 0.68);
+        const frontness = Math.max(0, s);
+        return drape(x, y, z, frontness);
+    };
+
+    const positions = [];
+    const indices = [];
+    for (let pi = 0; pi < profile.length; pi++) {
+        for (let si = 0; si <= SEG; si++) {
+            const p = ringPoint(pi, si % SEG);
+            positions.push(p[0], p[1], p[2]);
+        }
+    }
+    for (let pi = 0; pi < profile.length - 1; pi++) {
+        for (let si = 0; si < SEG; si++) {
+            const r0 = pi * (SEG + 1) + si;
+            const r1 = (pi + 1) * (SEG + 1) + si;
+            // 外向きが表面になる巻き順（FrontSideで身頃前面が消えないように）
+            indices.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
+        }
+    }
+    const bodyGeo = new THREE.BufferGeometry();
+    bodyGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    bodyGeo.setIndex(indices);
+    bodyGeo.computeVertexNormals();
+    group.add(new THREE.Mesh(bodyGeo, shirtMat));
+    const bodyLining = new THREE.Mesh(bodyGeo, liningMat);
+    bodyLining.renderOrder = 9;
+    group.add(bodyLining);
+
+    // 裾の縁（ステッチ風の細い縁取り）
+    const hemPts = [];
+    for (let si = 0; si < SEG; si++) {
+        const p = ringPoint(profile.length - 1, si);
+        hemPts.push(new THREE.Vector3(p[0], p[1], p[2]));
+    }
+    const hemTube = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hemPts, true), 120, 0.0045, 8, true),
+        darkMat
+    );
+    group.add(hemTube);
+
+    // 背中のヨーク切り替え線
+    const seamTube = (pts, closed, segs) => {
+        const m = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), segs, 0.0017, 6, false),
+            seamMat
+        );
+        group.add(m);
+    };
+    {
+        const pts = [];
+        for (let si = SEG / 2; si <= SEG; si++) {
+            const p = ringPoint(2, si % SEG);
+            pts.push(new THREE.Vector3(p[0], p[1] + 0.004, p[2]));
+        }
+        seamTube(pts, false, 60);
+    }
+
+    const frontPoint = (t) => {
+        let i = 0;
+        while (i < profile.length - 2 && profile[i + 1][0] < t) i++;
+        const [t0, , d0] = profile[i];
+        const [t1, , d1] = profile[i + 1];
+        const f = THREE.MathUtils.clamp((t - t0) / Math.max(1e-6, t1 - t0), 0, 1);
+        const hd0 = d0 === null ? neckHalfW * 0.82 : shirtHalfD * d0;
+        const hd1 = d1 === null ? neckHalfW * 0.82 : shirtHalfD * d1;
+        const y = topY - t * shirtLen;
+        const z = hd0 + (hd1 - hd0) * f;
+        const p = drape(0, y, z, 1);
+        return new THREE.Vector3(p[0], p[1], p[2]);
+    };
+
+    // 前立て（ボタン・ボタンホールが付く帯）
+    const placketSamples = 24;
+    const placketPos = [];
+    const placketIdx = [];
+    const placketHalfW = 0.015;
+    let prevPt = null;
+    for (let i = 0; i <= placketSamples; i++) {
+        const t = 0.055 + (i / placketSamples) * 0.945;
+        const pt = frontPoint(t);
+        const nextPt = frontPoint(Math.min(1, t + 0.02));
+        const tangent = nextPt.clone().sub(prevPt || pt).normalize();
+        const normal = new THREE.Vector3(0, -tangent.z, tangent.y).normalize();
+        if (normal.z < 0 && sit < 0.5) normal.negate();
+        const c = pt.clone().add(normal.clone().multiplyScalar(0.004));
+        placketPos.push(c.x - placketHalfW, c.y, c.z, c.x + placketHalfW, c.y, c.z);
+        if (i > 0) {
+            const r = (i - 1) * 2;
+            placketIdx.push(r, r + 2, r + 1, r + 1, r + 2, r + 3);
+        }
+        prevPt = pt;
+    }
+    const placketGeo = new THREE.BufferGeometry();
+    placketGeo.setAttribute('position', new THREE.Float32BufferAttribute(placketPos, 3));
+    placketGeo.setIndex(placketIdx);
+    placketGeo.computeVertexNormals();
+    group.add(new THREE.Mesh(placketGeo, plackMat));
+
+    // 前立ての両端ステッチ
+    [-1, 1].forEach(sd => {
+        const pts = [];
+        for (let i = 0; i <= 16; i++) {
+            const t = 0.055 + (i / 16) * 0.945;
+            const pt = frontPoint(t);
+            const nextPt = frontPoint(Math.min(1, t + 0.02));
+            const tangent = nextPt.clone().sub(pt).normalize();
+            const normal = new THREE.Vector3(0, -tangent.z, tangent.y).normalize();
+            pts.push(pt.clone().add(normal.multiplyScalar(0.0055)).add(new THREE.Vector3(sd * placketHalfW, 0, 0)));
+        }
+        seamTube(pts, false, 40);
+    });
+
+    // ボタン素材（カフス用。前ボタンは付けない）
+    const buttonMat = new THREE.MeshPhongMaterial({ color: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45), emissive: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45).multiplyScalar(0.22), specular: 0x222222, shininess: 25, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+
+    // ===== 襟（台襟＋折り返しの襟羽根） =====
+    // 羽根は身頃の輪郭まで広げず、首の楕円から一定幅で折り返す。
+    // 前は左右の先端が前立て脇へ垂れて尖る、シャツらしい形にする。
+    const neckRx = neckHalfW * 1.02, neckRz = neckHalfW * 0.84;
+    const neckPt = (th, k) => {
+        const c = Math.cos(th), s = Math.sin(th);
+        return [
+            neckRx * k * Math.sign(c) * Math.pow(Math.abs(c), 0.72),
+            neckRz * k * Math.sign(s) * Math.pow(Math.abs(s), 0.72),
+            c, s
+        ];
+    };
+    const collarFrontGap = 0.36; // 前中心の開き（左右の先端が前立て脇に来る幅）
+    const collarStandTopY = topY + 0.015;
+    // 台襟（首に沿って立ち上がる帯）。上端は少しだけ外へ逃がして折り返しに繋げる
+    {
+        const pos = [], idx = [];
+        const N = 56;
+        for (let i = 0; i <= N; i++) {
+            const th = Math.PI / 2 + collarFrontGap + (i / N) * (Math.PI * 2 - collarFrontGap * 2);
+            const [x0, z0] = neckPt(th, 0.97);
+            const [x1, z1] = neckPt(th, 1.02);
+            pos.push(x0, topY - 0.010, z0, x1, collarStandTopY, z1);
+            if (i > 0) {
+                const r = (i - 1) * 2;
+                idx.push(r, r + 1, r + 2, r + 1, r + 3, r + 2);
+            }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        group.add(new THREE.Mesh(g, collarMat));
+    }
+    // 襟羽根：折り返し線（台襟上端）→ 中段（ふくらみ）→ 外縁 の3列リボン。
+    // 外縁は首楕円＋羽根幅で決め、身頃の肩幅までは広げない。
+    // 前の両端だけ外縁を前立て脇の低い位置へ寄せて、先端を尖らせる。
+    {
+        const N = 72;
+        const rows = [[], [], []];
+        const edge = [];
+        for (let i = 0; i <= N; i++) {
+            const u = i / N; // 0:前の一端 0.5:後ろ中央 1:前の他端
+            const th = Math.PI / 2 + collarFrontGap + u * (Math.PI * 2 - collarFrontGap * 2);
+            const c = Math.cos(th), sn = Math.sin(th);
+            const sideK = Math.abs(c);              // 横で1
+            const frontK = Math.max(0, sn);         // 前で1
+            const backK = Math.max(0, -sn);         // 後ろで1
+            const [ix, iz] = neckPt(th, 1.02);
+            // 羽根幅：後ろ・横は約2.5cmに抑え、肩や胸へかぶさらないようにする
+            const leafW = 0.021 + 0.004 * sideK + 0.003 * backK;
+            let ox = ix + Math.sign(c) * leafW * Math.pow(sideK, 0.65);
+            let oz = iz + Math.sign(sn) * leafW * Math.pow(Math.abs(sn), 0.65);
+            let oy = collarStandTopY - 0.028 - 0.007 * sideK - 0.014 * Math.pow(frontK, 2.0);
+            // 前の先端：前立ての脇（x=±2.6cm）で胸まで垂れる尖りへ寄せる
+            const tipK = smooth(Math.abs(2 * u - 1), 0.78, 1.0);
+            if (tipK > 0) {
+                const tipX = (u < 0.5 ? -1 : 1) * 0.023;
+                const tipY = topY - 0.060;
+                const tipZ = shirtHalfD * 0.99 + 0.010;
+                ox = ox + (tipX - ox) * tipK;
+                oy = oy + (tipY - oy) * tipK;
+                oz = oz + (tipZ - oz) * tipK;
+            }
+            // 中段は折り返しの丸みとして少し外へふくらませる
+            const mx = ix + (ox - ix) * 0.52 + Math.sign(c) * 0.006 * sideK;
+            const mz = iz + (oz - iz) * 0.52 + Math.sign(sn) * 0.006 * Math.abs(sn);
+            const my = collarStandTopY + (oy - collarStandTopY) * 0.42 + 0.004;
+            rows[0].push([ix, collarStandTopY, iz]);
+            rows[1].push([mx, my, mz]);
+            rows[2].push([ox, oy, oz]);
+            edge.push(new THREE.Vector3(ox, oy + 0.001, oz));
+        }
+        const pos = [], idx = [];
+        rows.forEach(row => row.forEach(pt => pos.push(pt[0], pt[1], pt[2])));
+        for (let r = 0; r < 2; r++) {
+            for (let i = 0; i < N; i++) {
+                const a = r * (N + 1) + i, b = a + 1, cc = (r + 1) * (N + 1) + i, d = cc + 1;
+                idx.push(a, cc, b, b, cc, d);
+            }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        group.add(new THREE.Mesh(g, collarMat));
+        seamTube(edge, false, 180);
+    }
+    // 肩ヨーク：首元から肩先へなだらかに下がる面で、腕の付け根上部を覆う。
+    // 肩先は首元より低くし、水平な肩線にはしない。
+    {
+        const yokeMat = mkMat(baseColor.clone().multiplyScalar(0.94), THREE.DoubleSide, 0.32);
+        [-1, 1].forEach(side => {
+            const NU = 10, NV = 8, pos = [], idx = [];
+            for (let iu = 0; iu <= NU; iu++) {
+                const u = iu / NU;
+                const x = side * (0.038 + u * (shirtHalfW * 0.92 - 0.038));
+                for (let iv = 0; iv <= NV; iv++) {
+                    const v = iv / NV * 2 - 1;
+                    const z = v * shirtHalfD * 0.86;
+                    const y = topY + 0.006 - 0.052 * smooth(u, 0, 1) - 0.010 * v * v
+                        + 0.006 * Math.sin(Math.PI * u) * (1 - v * v);
+                    pos.push(x, y, z);
+                }
+            }
+            for (let iu = 0; iu < NU; iu++) {
+                for (let iv = 0; iv < NV; iv++) {
+                    const a = iu * (NV + 1) + iv, b = a + NV + 1;
+                    idx.push(a, b, a + 1, a + 1, b, b + 1);
+                }
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setIndex(idx);
+            g.computeVertexNormals();
+            group.add(new THREE.Mesh(g, yokeMat));
+        });
+    }
+    // 胸ポケット（上端の折り返し付き）
+    const pocketY = topY - shirtLen * 0.36;
+    const pocketP = drape(shirtHalfW * 0.44, pocketY, shirtHalfD * 0.95, 0.8);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.086, 0.007), plackMat);
+    pocket.position.set(pocketP[0], pocketP[1], pocketP[2]);
+    pocket.rotation.y = 0.18;
+    group.add(pocket);
+    const pocketHem = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.013, 0.0095), darkMat);
+    pocketHem.position.set(pocketP[0], pocketP[1] + 0.0365, pocketP[2] + 0.0008);
+    pocketHem.rotation.y = 0.18;
+    group.add(pocketHem);
+
+    // 不透明なマネキンの後にシャツを描く（内面は外面の直前）
+    group.traverse(obj => { if (obj.isMesh && obj.renderOrder === 0) obj.renderOrder = 10; });
+    return { group, shirtLen, sleeveLen, sleeveExcess, handLen, sleeveR, hemY, topY, shirtMat, darkMat, liningMat, cuffMat, buttonMat, seamMat, opacity: SHIRT_OPACITY };
+}
+
+function buildSleeves(shirt) {
+    const group = new THREE.Group();
+    const SEGS = 36, RAD = 18, CUFF_SEGS = 4;
+    const mkTubeGeo = (rings) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rings * (RAD + 1) * 3), 3));
+        const idx = [];
+        for (let i = 0; i < rings - 1; i++) {
+            for (let j = 0; j < RAD; j++) {
+                const a = i * (RAD + 1) + j, b = a + 1, c = (i + 1) * (RAD + 1) + j, d = c + 1;
+                idx.push(a, b, c, b, d, c);
+            }
+        }
+        g.setIndex(idx);
+        return g;
+    };
+    const sleeves = [-1, 1].map(side => {
+        // 袖は肩から袖口まで1本の滑らかな筒（関節で欠けたり段差が出ない）。毎フレーム頂点を更新する。
+        const s = { side };
+        s.bodyGeo = mkTubeGeo(SEGS + 1);
+        s.cuffGeo = mkTubeGeo(CUFF_SEGS + 1);
+        s.body = new THREE.Mesh(s.bodyGeo, shirt.shirtMat);
+        s.bodyLining = new THREE.Mesh(s.bodyGeo, shirt.liningMat);
+        s.cuff = new THREE.Mesh(s.cuffGeo, shirt.cuffMat);
+        s.cuffRim = new THREE.Mesh(new THREE.TorusGeometry(shirt.sleeveR * 1.06, 0.0045, 8, 28), shirt.seamMat);
+        s.cuffBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.005, 16), shirt.buttonMat);
+        [s.body, s.bodyLining, s.cuff, s.cuffRim, s.cuffBtn].forEach(m => { m.frustumCulled = false; group.add(m); });
+        return s;
+    });
+    group.traverse(obj => { if (obj.isMesh) obj.renderOrder = 10; });
+    sleeves.forEach(s => { s.bodyLining.renderOrder = 9; });
+    return { group, sleeves, SEGS, RAD, CUFF_SEGS };
+}
+
+const interpKnots = (knots, x) => {
+    if (x <= knots[0][0]) return knots[0][1];
+    for (let i = 0; i < knots.length - 1; i++) {
+        const [x0, y0] = knots[i], [x1, y1] = knots[i + 1];
+        if (x <= x1) return y0 + (y1 - y0) * (x - x0) / Math.max(1e-6, x1 - x0);
+    }
+    return knots[knots.length - 1][1];
+};
+
+function updateSleeves() {
+    if (!personB || !shirtInfo || !armDirsB) return;
+    const b = personB.userData;
+    const half = b.armLen / 2;
+    // 実効の余りが手の長さを超える分は布がたぐまって吸収されるため、
+    // 袖口が指先より大きく先へ垂れ続けないよう見た目側で頭打ちにする
+    const excess = Math.min(shirtInfo.sleeveLen - b.armLen, (shirtInfo.handLen || 0.16) + 0.035);
+    const R = shirtInfo.sleeveR;
+    // うつ伏せ（cheek）でも袖が追随するよう、回転は personB の quaternion で一般化する。
+    // 他のポーズは回転なしなので従来と同一の結果になる。
+    personB.updateMatrixWorld();
+    const toWorldDir = v => v.clone().applyQuaternion(personB.quaternion);
+    const { SEGS, RAD, CUFF_SEGS } = sleeveGroup;
+    sleeveGroup.sleeves.forEach((s, i) => {
+        const dirU = toWorldDir(armDirsB[i].upper);
+        const dirL = toWorldDir(armDirsB[i].lower);
+        const lat = toWorldDir(new THREE.Vector3(s.side, 0, 0));
+        const S = personB.localToWorld(new THREE.Vector3(s.side * b.shoulderW, b.shoulderY, 0));
+        const E = S.clone().add(dirU.clone().multiplyScalar(half));
+        const W = E.clone().add(dirL.clone().multiplyScalar(half));
+        // ゆとりのある袖：腕よりわずかに外側へふくらませて、身頃の脇に食い込まないようにする
+        const off = (p, k) => p.clone().addScaledVector(lat, k);
+
+        // 袖の生え際は実際の肩関節より外側・下側に置く。腕を下げている時は
+        // 約7cm落として肩先が首元よりはっきり低くなるようにし、腕を上げる時は
+        // 落とし量を減らして付け根が身頃から離れないようにする。
+        const rootDropK = THREE.MathUtils.clamp((0.25 - dirU.y) / 1.2, 0, 1);
+        const rootDrop = 0.012 + 0.058 * rootDropK;
+        const rootOut = 0.008 + 0.020 * rootDropK;
+        const sleeveRoot = S.clone().addScaledVector(lat, rootOut).add(new THREE.Vector3(0, -rootDrop, 0));
+        const pts = [
+            S.clone().addScaledVector(lat, -0.040).addScaledVector(dirU, -0.035).add(new THREE.Vector3(0, -0.030, 0)),
+            sleeveRoot,
+            off(S.clone().addScaledVector(dirU, half * 0.5), 0.014),
+            off(E, 0.016),
+        ];
+        let cuffLenWanted = 0.055;
+        // 袖の余りは手首から先、手の向き（前腕の延長）に沿って覆う。
+        // 以前は余り全体を重力方向へ垂らしていたため、座ると前へ伸びた
+        // 指が袖の側面を貫通し、腕を上げると袖先だけ垂れて手と分離した。
+        // 腕を上げるほど袖は重力で前腕側へ滑り、余りは手首より先ではなく
+        // 前腕のたぐまりとして吸収される（slideKが小さいほど滑る）。
+        let slideK = THREE.MathUtils.clamp(0.58 - 0.58 * dirL.y, 0.06, 1);
+        // 頬杖では前腕を立てて袖をさらに肘側へ滑らせ、掌と指が頬の上で
+        // 埋まらずに見えるようにする（余りは前腕のたぐまりになる）
+        if (currentMode === 'cheek') slideK *= 0.3;
+        // 座る時は余りが手の長さを超える分を前腕のたぐまりで吸収し、
+        // 袖口が膝を越えて垂れ下がらないようにする
+        if (currentMode === 'sit' && excess > (shirtInfo.handLen || 0.16)) {
+            slideK = Math.min(slideK, (shirtInfo.handLen || 0.16) / excess);
+        }
+        const effExcess = excess * slideK;
+        const bunch = excess > 0.01 ? 1 - slideK : 0;
+        if (excess >= 0) {
+            pts.push(off(E.clone().addScaledVector(dirL, half * 0.5), 0.012));
+            pts.push(off(W, 0.008));
+            if (excess > 0.01) {
+                // 座る時は掌が太ももの上に伏せて指が膝側を向くため、
+                // 袖の余りも前腕の延長ではなく指の向きに沿わせる
+                // （でないと袖口が手を斜めに横切り、指が側面を貫通する）。
+                const excessDir = currentMode === 'sit'
+                    ? toWorldDir(new THREE.Vector3(-s.side * 0.04, -0.10, 1).normalize())
+                    : dirL;
+                // 手が水平に近い時だけ先端が少し垂れる（重力の弛み）。
+                // 座る時は太ももの上に乗るので垂れはわずかにする。
+                const sag = currentMode === 'sit' ? 0.004
+                    : effExcess * 0.20 * (1 - Math.abs(dirL.y));
+                // 親指は内側・前側へ張り出すため、余り部分の中心を
+                // そちらへ寄せて筒の中に収める
+                const front = toWorldDir(new THREE.Vector3(0, 0, 1));
+                const coverage = THREE.MathUtils.clamp(effExcess / (shirtInfo.handLen || 0.16), 0, 1);
+                const thumbShift = front.multiplyScalar(0.75).addScaledVector(lat, -0.45)
+                    .normalize().multiplyScalar(0.016 * coverage * (currentMode === 'sit' ? 0.5 : 1));
+                // 座る時は余った布が手の上で少し盛り上がり、太ももに
+                // めり込まずに乗る高さへ中心を持ち上げる
+                const lift = currentMode === 'sit' ? 0.018 : 0;
+                pts.push(off(W.clone().addScaledVector(excessDir, effExcess * 0.5)
+                    .add(new THREE.Vector3(0, lift * 0.65 - sag * 0.4, 0)).addScaledVector(thumbShift, 0.6), 0.006));
+                pts.push(off(W.clone().addScaledVector(excessDir, effExcess)
+                    .add(new THREE.Vector3(0, lift - sag, 0)).add(thumbShift), 0.004));
+            }
+        } else {
+            const tail = Math.max(0.03, half + excess);
+            if (tail > half * 0.5) pts.push(off(E.clone().addScaledVector(dirL, tail * 0.5), 0.012));
+            pts.push(off(E.clone().addScaledVector(dirL, tail), 0.010));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+        const L = Math.max(0.05, curve.getLength());
+        const cuffLen = Math.min(cuffLenWanted, L * 0.3);
+        const uC = 1 - cuffLen / L;
+        // 余り部分は掌・親指を収めるため少し広げる
+        const cuffMult = excess > 0.01 ? 1.10 : 0.98;
+
+        // 断面半径（肩は絞って身頃に馴染ませ、肘で少し細く、余った袖はたぐまって広がる）
+        const sE = half, sW = 2 * half;
+        const knots = [[0, 0.58], [0.050, 0.82], [0.120, 0.97], [Math.max(0.14, sE), 0.94], [Math.max(0.15, sW), 0.92], [Math.max(0.16, L - cuffLen), cuffMult]];
+        for (let k = 1; k < knots.length; k++) knots[k][0] = Math.max(knots[k][0], knots[k - 1][0] + 1e-3);
+        const radiusAt = (sArc, isCuff) => {
+            if (isCuff) return R * cuffMult;
+            let r = R * interpKnots(knots, sArc);
+            if (sArc > sE) r *= 1 + 0.016 * Math.sin(sArc * 52);
+            // 腕を上げて袖が滑った分は前腕でたぐまる（手首側ほど太く皺が出る）
+            if (bunch > 0 && sArc > sE && sArc <= sW) {
+                const bt = (sArc - sE) / Math.max(1e-6, sW - sE);
+                r *= 1 + bunch * (0.05 + 0.11 * bt) + bunch * 0.05 * Math.sin(sArc * 95) * bt;
+            }
+            // 手首から先は掌・親指を収めるため少し広げる
+            if (excess > 0.01 && sArc > sW) r *= 1.06;
+            if (excess > 0.02 && sArc > sW) {
+                const k = sArc - sW;
+                r *= 1 + 0.055 * Math.sin(k * Math.PI * 2 / 0.03) * Math.min(1, k / 0.02);
+            }
+            return r;
+        };
+
+        // リングの中心・向き・半径を一括で作る（平行移動フレームでねじれを防ぐ）
+        const rings = [];
+        const total = SEGS + 1 + CUFF_SEGS;
+        let prevN = null;
+        for (let k = 0; k < total; k++) {
+            let u, isCuff;
+            if (k <= SEGS) { u = uC * k / SEGS; isCuff = false; }
+            else { u = uC + (1 - uC) * (k - SEGS) / CUFF_SEGS; isCuff = true; }
+            const c = curve.getPointAt(Math.min(1, u));
+            const T = curve.getTangentAt(Math.min(1, u)).normalize();
+            let N;
+            if (!prevN) {
+                N = lat.clone().addScaledVector(T, -lat.dot(T));
+                if (N.lengthSq() < 1e-6) N.set(0, 0, 1).addScaledVector(T, -T.z);
+            } else {
+                N = prevN.clone().addScaledVector(T, -prevN.dot(T));
+            }
+            N.normalize();
+            const B = new THREE.Vector3().crossVectors(T, N);
+            prevN = N;
+            // 座る時は前腕〜袖口が太ももの上で布として潰れて横へ広がる。
+            // 円筒のままでは太ももへめり込むため、肘から先を徐々に扁平にする
+            // （Bはほぼ上下方向、Nはほぼ左右方向）。
+            let flat = 1, wide = 1;
+            if (currentMode === 'sit') {
+                const fk = THREE.MathUtils.smoothstep(u * L, sE, L);
+                flat = 1 - 0.45 * fk;
+                wide = 1 + 0.10 * fk;
+            }
+            rings.push({ c, T, N, B, flat, wide, r: radiusAt(u * L, isCuff || k === SEGS && false) });
+        }
+        // 袖本体の最後のリングは袖口と同じ半径にして継ぎ目をなくす
+        rings[SEGS].r = R * cuffMult;
+
+        const fill = (geo, from, to) => {
+            const arr = geo.attributes.position.array;
+            let n = 0;
+            for (let k = from; k <= to; k++) {
+                const { c, N, B, r, flat, wide } = rings[k];
+                for (let j = 0; j <= RAD; j++) {
+                    const ph = (j / RAD) * Math.PI * 2;
+                    const cs = Math.cos(ph) * r * wide, sn = Math.sin(ph) * r * flat;
+                    arr[n++] = c.x + N.x * cs + B.x * sn;
+                    arr[n++] = c.y + N.y * cs + B.y * sn;
+                    arr[n++] = c.z + N.z * cs + B.z * sn;
+                }
+            }
+            geo.attributes.position.needsUpdate = true;
+            geo.computeVertexNormals();
+        };
+        fill(s.bodyGeo, 0, SEGS);
+        fill(s.cuffGeo, SEGS, SEGS + CUFF_SEGS);
+
+        // 袖口の縁取りとカフスボタン
+        const last = rings[total - 1];
+        s.cuffRim.position.copy(last.c);
+        // 袖口の断面（N=左右、B=上下）と縁取りの楕円を一致させる
+        s.cuffRim.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(last.N, last.B, last.T));
+        const k0 = R * cuffMult / (R * 1.06);
+        s.cuffRim.scale.set(k0 * last.wide, k0 * last.flat, 1);
+        const mid = rings[SEGS + Math.floor(CUFF_SEGS / 2)];
+        const out = lat.clone().addScaledVector(mid.T, -lat.dot(mid.T));
+        if (out.lengthSq() < 1e-4) out.set(0, 0, 1);
+        out.normalize();
+        s.cuffBtn.position.copy(mid.c).addScaledVector(out, R * cuffMult * mid.wide + 0.002);
+        s.cuffBtn.quaternion.setFromUnitVectors(UP, out);
+    });
+}
+
+function buildChair(seatH, width) {
+    const group = new THREE.Group();
+    const woodMat = new THREE.MeshPhongMaterial({ color: 0xc9a87c });
+    const darkWoodMat = new THREE.MeshPhongMaterial({ color: 0xa9855c });
+    const seatW = width * 2.1, seatD = seatH * 1.05;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(seatW, 0.035, seatD), woodMat);
+    seat.position.y = seatH - 0.017;
+    group.add(seat);
+    [-1, 1].forEach(sx => {
+        [-1, 1].forEach(sz => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.035, seatH, 0.035), darkWoodMat);
+            leg.position.set(sx * (seatW / 2 - 0.04), seatH / 2, sz * (seatD / 2 - 0.04));
+            group.add(leg);
+        });
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.52, 0.035), darkWoodMat);
+        post.position.set(sx * (seatW / 2 - 0.04), seatH + 0.26, -(seatD / 2 - 0.04));
+        group.add(post);
+    });
+    [0.30, 0.46].forEach(dy => {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(seatW - 0.05, 0.07, 0.028), woodMat);
+        bar.position.set(0, seatH + dy, -(seatD / 2 - 0.04));
+        group.add(bar);
+    });
+    return group;
+}
+
+function readInputs() {
+    const clampH = (v, fallback) => {
+        const n = parseFloat(v);
+        return Number.isFinite(n) && n > 0 ? THREE.MathUtils.clamp(n, 60, 250) : fallback;
+    };
+    return {
+        hA: clampH(document.getElementById('heightA').value, 158),
+        hB: clampH(document.getElementById('heightB').value, 171.5),
+        gA: document.getElementById('genderA').value,
+        gB: document.getElementById('genderB').value,
+        nameA: document.getElementById('nameA').value,
+        nameB: document.getElementById('nameB').value,
+        shirtColor: document.getElementById('colorShirt').value,
+        bodyColor: document.getElementById('colorBody').value,
+        mode: document.getElementById('modeSelect').value,
+    };
+}
+
+function hemDescription(hemY, b) {
+    // 着る人の体のランドマークで判定する（yは地面からの高さ）。
+    // 膝 = legH/2、太ももの付け根 = お尻の下端 = legH（胴体の下端）、
+    // お尻の半分 = legH + torsoH*0.11、お尻の上端（腰骨あたり）= legH + torsoH*0.22、
+    // 腰 = legH + torsoH*0.42 付近。
+    // 「お尻が隠れるくらい」は裾がお尻の下端より下に来た時だけにし、
+    // 途中は隠れる割合が分かる言い方にする。
+    const kneeY = b.legH / 2;
+    if (hemY < kneeY - 0.03) return '膝より下';
+    if (hemY < kneeY + 0.05) return '膝のすぐ上';
+    if (hemY < b.legH * 0.82) return '太ももの真ん中あたり';
+    if (hemY < b.legH - 0.045) return '太ももの付け根あたり';
+    if (hemY < b.legH + 0.01) return 'お尻が隠れるくらい';
+    if (hemY < b.legH + b.torsoH * 0.11) return 'お尻がほとんど隠れるくらい';
+    if (hemY < b.legH + b.torsoH * 0.22) return 'お尻の半分くらい';
+    if (hemY < b.legH + b.torsoH * 0.32) return 'お尻の上あたり';
+    if (hemY < b.legH + b.torsoH * 0.48) return '腰あたり';
+    return 'お腹が見えるくらい';
+}
+
+function updateScene() {
+    const inp = readInputs();
+    currentMode = inp.mode;
+
+    [personB, chairGroup].forEach(obj => { if (obj) walkGroup.remove(obj); });
+    if (sleeveGroup) walkGroup.remove(sleeveGroup.group);
+
+    lenderDims = bodyDimensions(inp.hB, inp.gB);
+    personB = createMannequin(inp.bodyColor, inp.hA, inp.gA, inp.nameA, 'A');
+    personB.arms.forEach(arm => addJoint(arm, 0.03));
+    addHands(personB);
+    personB.legs.forEach(leg => addJoint(leg));
+
+    const a = lenderDims, b = personB.userData;
+    const meta = POSES[currentMode] || POSES.stand;
+    if (meta.flat && !flatZoomApplied) { camDist = 2.3; flatZoomApplied = true; }
+    else if (!meta.flat && flatZoomApplied) {
+        if (Math.abs(camDist - 2.3) < 0.01) camDist = 3.0;
+        flatZoomApplied = false;
+    }
+    if (meta.chair) {
+        poseBaseY = (b.legH / 2 + 0.02) - b.legH;
+    } else {
+        poseBaseY = meta.baseY ? meta.baseY(b) : 0;
+    }
+
+    shirtInfo = buildShirt(a, b, inp.shirtColor, meta.sit, poseBaseY < 0 ? -poseBaseY : null, currentMode === 'gym');
+
+    // 右下ラベル（A着る人→B貸す人の順、名前が空ならA／B。
+    // 入力変更・入れ替えは updateScene 経由で追従。
+    // 「着る人」「貸す人」は既存辞書の訳が部分置換で当たる）
+    document.getElementById('labelA').textContent = `着る人: ${inp.nameA.trim() || 'A'} (${inp.hA.toFixed(1)}cm)`;
+    document.getElementById('labelB').textContent = `貸す人: ${inp.nameB.trim() || 'B'} (${inp.hB.toFixed(1)}cm)`;
+    // 背伸びではシャツ全体が少し持ち上がって裾が上がる
+    if (currentMode === 'stretch') shirtInfo.group.position.y = b.height * 0.016;
+    personB.add(shirtInfo.group);
+    sleeveGroup = buildSleeves(shirtInfo);
+
+    personB.position.set(0, poseBaseY, 0);
+    if (meta.prone) {
+        // うつ伏せ：体の長軸を前後へ倒し、胸を肘で支えて頭側を少し起こす（75°）。
+        // 頭が前（+z）、足が後ろ（-z）に来る。位置は applyPose で合わせる。
+        personB.rotation.set(THREE.MathUtils.degToRad(75), 0, 0);
+    } else if (meta.supine) {
+        // 仰向け：頭を前（+z）、顔・胸を上へ向け、体をわずかに起こす。
+        // ローカル軸の行き先（x:左右反転 / y:頭側 / z:体の前面）を基底で与える。
+        const basis = new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(-1, 0, 0),
+            new THREE.Vector3(0, 0.14, 0.99).normalize(),
+            new THREE.Vector3(0, 0.99, -0.14).normalize());
+        personB.quaternion.setFromRotationMatrix(basis);
+    } else {
+        personB.rotation.set(0, 0, 0);
+    }
+    if (meta.chair) {
+        const seatH = b.legH / 2 + 0.02;
+        chairGroup = buildChair(seatH, b.width);
+        chairGroup.position.set(0, 0, -0.03);
+        walkGroup.add(chairGroup);
+    } else {
+        chairGroup = null;
+    }
+
+    walkGroup.add(personB, sleeveGroup.group);
+
+
+
+    const excessCm = shirtInfo.sleeveExcess * 100;
+    const sleeveText = excessCm >= shirtInfo.handLen * 100
+        ? '手をすっぽり覆う'
+        : (excessCm >= 0.5
+            ? `手を約${excessCm.toFixed(0)}cm覆う`
+            : (excessCm <= -0.5 ? `手首から約${Math.abs(excessCm).toFixed(0)}cm上` : '手首ぴったり'));
+    document.getElementById('info').innerHTML = `
+        <div class="info-row">
+            <span class="info-label">📏 身長差</span>
+            <span class="info-value">${Math.abs(inp.hA - inp.hB).toFixed(1)}<span class="unit">cm</span></span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">⬇️ 裾の位置</span>
+            <span class="info-value text">${hemDescription(shirtInfo.hemY, b)}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">🧦 袖の余り</span>
+            <span class="info-value text">${sleeveText}</span>
+        </div>
+    `;
+}
+
+
+function applyPose(t) {
+    const sway = Math.sin(t * 1.4) * 0.02;
+    const breathe = Math.sin(t * 1.8) * 0.006;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+    const b = personB.userData;
+
+    // 既定は立つ姿勢。各ポーズで必要な部分だけ上書きする。
+    // side=-1 が右（画面左）、side=+1 が左。方向はすべてワールド側の符号。
+    let bodyY = poseBaseY + breathe;
+    let bodyX = 0;
+    let bodyZ = 0;
+    let legDirs = side => [V(side * 0.038, -1, 0), V(side * 0.038, -1, 0.01)];
+    let armDirs = side => [V(side * (0.21 - sway * side), -1, 0.07), V(side * 0.13, -1, 0.13)];
+    const sitLegs = side => [V(side * 0.06, -0.06, 1), V(side * 0.025, -1, -0.03)];
+    // お座りシミュレーターの poseHandsOnThighs と同じ手の置き方：
+    // 掌の中心を太ももの真ん中（横は太ももの中心、奥行きは太ももの55%）に置き、
+    // 指は膝側へ向ける。肘の逃げ方向もお座り側と同じ外・下・後ろ。
+    // お座り側は手の造形がないため前腕の先端がその位置に来るが、こちらは
+    // 掌中心がその位置に来るよう手首を指方向と逆へ少し戻す。
+    const sitArms = side => {
+        const handLen = (b.gender === 'male' ? b.height * 100 * 0.096 + 2.0 : b.height * 100 * 0.088 + 2.7) / 100;
+        const fingerDir = V(-side * 0.04, -0.10, 1);
+        const palm = new THREE.Vector3(side * b.width * 0.25, b.legH + b.width * 0.27, b.legH * 0.275);
+        const wrist = palm.addScaledVector(fingerDir, -handLen * 0.28);
+        const shoulder = new THREE.Vector3(side * b.shoulderW, b.shoulderY, 0);
+        const half = b.armLen / 2;
+        const d = wrist.clone().sub(shoulder);
+        const D = Math.min(d.length(), half * 2 * 0.999);
+        const dir = d.normalize();
+        const angA = Math.acos(THREE.MathUtils.clamp(D / (half * 2), -1, 1));
+        const pole = new THREE.Vector3(side * 0.8, -0.15, -0.6);
+        const w = pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+        const upper = dir.multiplyScalar(Math.cos(angA)).addScaledVector(w, Math.sin(angA)).normalize();
+        const elbow = shoulder.clone().addScaledVector(upper, half);
+        const lower = wrist.sub(elbow).normalize();
+        return [upper, lower];
+    };
+
+    switch (currentMode) {
+        case 'wave':
+            armDirs = side => side === 1
+                ? [V(0.78, 0.62 + Math.sin(t * 4.6) * 0.06, 0.12),
+                   V(0.30 + Math.sin(t * 4.6) * 0.40, 1, 0.08)]
+                : [V(side * (0.21 - sway * side), -1, 0.07), V(side * 0.13, -1, 0.13)];
+            break;
+        case 'stretch':
+            // 両腕を頭の真上へ伸ばして手を組み、つま先立ちで体全体を伸ばす。
+            // 袖は手首側へ滑って前腕にたぐまる（updateSleeves の slideK）。
+            bodyY += b.height * 0.022 + Math.sin(t * 1.6) * 0.010;
+            legDirs = side => [V(side * 0.03, -1, 0), V(side * 0.03, -1, -0.14)];
+            armDirs = side => [V(side * 0.10, 1, 0.02), V(-side * 0.28, 1, 0.02)];
+            break;
+        case 'sit':
+            bodyY = poseBaseY + breathe * 0.4;
+            legDirs = sitLegs;
+            armDirs = sitArms;
+            break;
+        case 'cheek': {
+            // うつ伏せで両手頬杖、後ろで脚パタパタ。
+            // 体は75°倒してあり、ローカル+yが頭側（ワールド前・やや上）、
+            // ローカル+zが体の前面（ワールド下）を向く。
+            // 地面との接点はマネキンの肘・太もも・胴。シャツが床にめり込まず、
+            // 体が浮かない高さに置く
+            bodyY = -b.height * 0.016 + breathe * 0.4;
+            bodyZ = -b.height * 0.557;
+            const th = THREE.MathUtils.degToRad(75);
+            legDirs = side => {
+                // 太ももは床に沿って後ろへ。脛は膝を曲げて交互に跳ね上げる
+                // （ワールドで「後ろ水平〜上向き」の間を振り、足裏が上を向く形）。
+                const a = 0.38 + 0.34 * Math.sin(t * 3.6 + (side > 0 ? 0 : Math.PI));
+                const wz = -Math.sqrt(Math.max(0, 1 - a * a));
+                return [V(side * 0.12, -1, -0.10),
+                        V(side * 0.05,
+                          Math.cos(th) * a + Math.sin(th) * wz,
+                          -Math.sin(th) * a + Math.cos(th) * wz)];
+            };
+            // ほっぺ包み（両手）の位置関係を、顔を前に向けた頭の座標系で再現する。
+            // ほっぺ包み側の数値：手のひら中心は頭中心から顔座標で
+            // (side*0.72, -0.42, +0.55)*R（前・斜め下の頬）、掌の法線は頭中心向き、
+            // 指はほぼ真上、肘ポールは下・外・後ろ。うつ伏せでは顔が前を向くよう
+            // 頭を起こしているため、この頬の位置をワールドへ移すと手のひら中心は
+            // 頭中心から約 (side*0.72, -0.30, +0.62)*R となり、正面から頬に
+            // 当たって見える。肘は顔の下・横の床に置いて上体を支える。
+            armDirs = side => [V(side * 0.43, 0.18, 0.85), V(-side * 0.38, 0.82, -0.42)];
+            break;
+        }
+        case 'gym':
+            // 床にお尻を付けて膝を立て、足裏（脛の下端）が床に付く形。
+            // 腕は脛の前で回す
+            legDirs = side => [V(side * 0.12, 0.73, 0.62), V(side * 0.02, -0.77, 0.62)];
+            armDirs = side => [V(side * 0.34, -0.80, 0.42), V(-side * 0.62, -0.38, 0.68)];
+            break;
+        case 'lying':
+            // 仰向けで寝転がる。膝を少し曲げて脚を伸ばす。
+            // 左腕（side=+1）は肘を頭の横の床に置き、左手を鼻・口元へ
+            // （余った袖が鼻・口元にかかる）。右腕（side=-1）は体の横から
+            // 前へ回し、右手は内もも寄りでシャツの裾を掴むような位置に添える
+            // （脚と脚の間のど真ん中には置かない）。
+            bodyY = breathe * 0.4; // 背中・脚・肘が床に接する高さ
+            bodyZ = -b.height * 0.576;
+            legDirs = side => [V(side * 0.10, -1, 0.12), V(side * 0.14, -1, -0.05)];
+            armDirs = side => side > 0
+                ? [V(0.50, 0.70, -0.45), V(-0.68, -0.18, 0.82)]
+                : [V(-0.35, -0.92, 0.22), V(0.30, -0.90, 0.30)];
+            break;
+    }
+
+    personB.position.set(bodyX, bodyY, bodyZ);
+    armDirsB = [];
+    personB.legs.forEach((leg, i) => {
+        const [upper, lower] = legDirs(i === 0 ? -1 : 1);
+        aimLimb(leg, upper, lower);
+    });
+    personB.arms.forEach((arm, i) => {
+        const [upper, lower] = armDirs(i === 0 ? -1 : 1);
+        aimLimb(arm, upper, lower);
+        armDirsB.push({ upper, lower });
+    });
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+    if (!lenderDims || !personB) return;
+
+    applyPose(t);
+    updateHands();
+    updateSleeves();
+
+    // 着る人の視線は真正面（+z）。斜めを向くと正面表示で顔がずれて見える
+    const eyeB = personB.headParts.getWorldPosition(new THREE.Vector3());
+    const hB = personB.userData.height;
+    if (currentMode === 'cheek') {
+        // うつ伏せ頬杖：顔を前に向けて少し見上げる
+        personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.18, hB * 0.9)));
+    } else if (currentMode === 'stretch') {
+        personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.35, hB * 1.2)));
+    } else if (currentMode === 'lying') {
+        // 仰向け：顔を上へ向け、少しだけ前を見る
+        personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.9, -hB * 0.25)));
+    } else {
+        personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, 0, hB * 2)));
+    }
+
+    const poseMeta = POSES[currentMode] || POSES.stand;
+    const centerPos = new THREE.Vector3(
+        0,
+        hB * poseMeta.center,
+        hB * (poseMeta.centerZ || 0)
+    );
+
+    // 三人称カメラのみ
+    camera.up.set(0, 1, 0);
+    const effDist = camDist * THREE.MathUtils.clamp(1.15 / camera.aspect, 1, 1.55);
+    camera.position.set(
+        centerPos.x + Math.sin(rotation.y) * effDist * Math.cos(rotation.x),
+        centerPos.y + Math.sin(rotation.x) * effDist,
+        centerPos.z + Math.cos(rotation.y) * effDist * Math.cos(rotation.x)
+    );
+    camera.lookAt(centerPos);
+    renderer.render(scene, camera);
+}
+
+function setupControls() {
+    const c = document.getElementById('canvas-container');
+    const move = (dx, dy) => {
+        rotation.y -= dx * 0.005;
+        rotation.x -= dy * 0.005;
+        // 真上・真下の直前（±87°）まで回せる。極ちょうどでは lookAt が
+        // 裏返って左右の効きが反転して見えるため、極の手前で止める。
+        rotation.x = THREE.MathUtils.clamp(rotation.x, -1.52, 1.52);
+    };
+    c.addEventListener('mousedown', () => isDragging = true);
+    window.addEventListener('mouseup', () => isDragging = false);
+    window.addEventListener('mousemove', e => { if (isDragging) move(e.movementX, e.movementY); });
+
+    c.addEventListener('wheel', e => {
+        camDist += e.deltaY * 0.002;
+        camDist = Math.max(0.5, Math.min(10, camDist));
+    }, { passive: true });
+
+    c.addEventListener('touchstart', e => {
+        if (e.touches.length === 1) {
+            isDragging = true;
+            previousTouch = e.touches[0];
+            initialPinchDist = null;
+        } else if (e.touches.length === 2) {
+            isDragging = false;
+            initialPinchDist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+            );
+        }
+    }, { passive: false });
+
+    window.addEventListener('touchend', () => {
+        isDragging = false;
+        initialPinchDist = null;
+    });
+
+    window.addEventListener('touchmove', e => {
+        if (e.touches.length === 1 && isDragging && previousTouch) {
+            if (e.cancelable) e.preventDefault();
+            const touch = e.touches[0];
+            move(touch.clientX - previousTouch.clientX, touch.clientY - previousTouch.clientY);
+            previousTouch = touch;
+        } else if (e.touches.length === 2 && initialPinchDist !== null) {
+            if (e.cancelable) e.preventDefault();
+            const currentDist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+            );
+            const diff = currentDist - initialPinchDist;
+            camDist -= diff * 0.005;
+            camDist = Math.max(0.5, Math.min(10, camDist));
+            initialPinchDist = currentDist;
+        }
+    }, { passive: false });
+}
+
+
+function shareToX() {
+    const inp = readInputs();
+    const text = `${inp.nameB || 'B'}(${inp.hB.toFixed(1)}cm)のシャツを${inp.nameA || 'A'}(${inp.hA.toFixed(1)}cm)が着てみた！\n#3D彼シャツシミュレーター\n`;
+    window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(window.location.href)}`, '_blank');
+}
+
+init();
+</script>
+<script>
+(() => {
+  const KEY = 'taikakusa-profile-v1';
+  const SWAP_AB = false;
+  const keys = ['nameA','heightA','colorA','nameB','heightB','colorB'];
+  const elFor = key => {
+    const base = key.slice(0, -1);
+    let side = key.slice(-1);
+    if (SWAP_AB) side = side === 'A' ? 'B' : 'A';
+    const ids = [base + side, base + 'Input' + side,
+      side === 'A' ? {name:'nL',height:'hL',color:'cL'}[base]
+                   : {name:'nS',height:'hS',color:'cS'}[base]];
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (el) return el;
+    }
+    return document.querySelectorAll('.' + base + '-input')[side === 'A' ? 0 : 1] || null;
+  };
+  const read = () => {
+    try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
+    catch { return {}; }
+  };
+  const profile = read();
+  for (const key of keys) {
+    const el = elFor(key);
+    if (!el) continue;
+    if (typeof profile[key] === 'string' && profile[key] !== '') {
+      el.value = profile[key];
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    el.addEventListener('input', () => {
+      const next = read();
+      next[key] = el.value;
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+    });
+  }
+})();
+</script>
+<script src="/simulator/lang-button.js"></script>
+</body>
+</html>
