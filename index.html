@@ -229,6 +229,7 @@
                     <option value="sit">座る</option>
                     <option value="cheek">頬杖ついて足パタパタ</option>
                     <option value="gym">体育座り</option>
+                    <option value="oneesan">お姉さん座り</option>
                     <option value="stretch">背伸び</option>
                     <option value="lying">寝転がる</option>
                 </select>
@@ -275,6 +276,7 @@ let armDirsB = null;
 let currentMode = 'stand';
 let poseBaseY = 0; // ポーズごとの体の上下オフセット（床ポーズで腰を落とす分）
 let flatZoomApplied = false;
+let prevMode = null; // ポーズ切替時だけカメラを合わせるための前回モード
 
 // ポーズごとの裾の垂れ（sit係数）・カメラ注視点の高さ（身長比）・腰の落とし量。
 // baseY は着る人の寸法から決めるので、身長が変わっても床に合う。
@@ -287,6 +289,7 @@ const POSES = {
     stretch: { sit: 0,    center: 0.62 },
     lying:   { sit: 0,    center: 0.14, centerZ: -0.08, flat: true, supine: true }, // 仰向け
     disheveled: { sit: 0, center: 0.58, drop: true, open: 0.18, openKind: 'top', openEnd: 0.42 }, // 着崩れ：元の片肩落ちと同じ。胸元だけ少し開く
+    oneesan: { sit: 0.7, center: 0.40, centerZ: 0.03, flat: true, baseY: b => -(b.legH - b.height * 0.006), drop: true, dropAmt: 0.060, open: 0.22, openKind: 'top', openEnd: 0.50 }, // お姉さん座り：床にお尻を付けて脚をW字に畳み、両手を前の床へ。健全向けに開きと肩落ちは着崩れ＋αまで
 };
 // 初期表示は真正面（3D身長比較ツールの正面と同じく x=0, y=0）
 const DEFAULT_ROT_3RD = { x: 0, y: 0 };
@@ -325,7 +328,7 @@ function init() {
     window.resetFront = () => {
         // 頬杖は顔の向き（上向き11°）に、仰向けは顔の向き（上・足側へ15°）に
         // カメラを真正面から合わせる。通常ポーズは x=0, y=0 の真正面。
-        const front = { cheek: { x: 0.197, y: 0 }, lying: { x: 1.30, y: Math.PI } }[currentMode] || { x: 0, y: 0 };
+        const front = { cheek: { x: 0.197, y: 0 }, lying: { x: 1.30, y: Math.PI }, oneesan: { x: 0.52, y: 0 } }[currentMode] || { x: 0, y: 0 };
         rotation.x = front.x; rotation.y = front.y;
     };
     window.togglePanel = () => {
@@ -617,8 +620,12 @@ function updateHands() {
             palmNormal = new THREE.Vector3(0, -0.15, -1);
         } else if (currentMode === 'gym') {
             palmNormal = new THREE.Vector3(-side * 0.6, -0.1, -0.6);
+        } else if (currentMode === 'oneesan') {
+            // 床に手をつき、指は少し外へ開く（袖口から指だけ垂れて見えないように）
+            fingerDir = new THREE.Vector3(side * 0.20, -0.08, 1).normalize();
+            palmNormal = new THREE.Vector3(0, -1, 0.08);
         } else if (currentMode === 'sit') {
-            // お座りシミュレーターと同じく、掌を太ももの上に伏せて指を膝側へ
+            // お座りシミュレーターと同じく、掌を伏せて指を前へ
             fingerDir = new THREE.Vector3(-side * 0.04, -0.10, 1).normalize();
             palmNormal = new THREE.Vector3(0, -1, 0.08);
         } else {
@@ -1077,8 +1084,12 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false, opts =
                 v.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrix);
                 const f = smooth(v.x, -0.03, shirtHalfW * 0.9)
                     * (0.25 + 0.75 * smooth(v.y, hemY, topY - 0.05));
-                v.y -= 0.095 * f;
-                v.x += 0.020 * f * smooth(v.y, topY - 0.25, topY);
+                const dropAmt = opts.dropAmt || 0.095;
+                v.y -= dropAmt * f;
+                v.x += 0.020 * (dropAmt / 0.095) * f * smooth(v.y, topY - 0.25, topY);
+                // 床ポーズ（お姉さん座り）では、落ちた側の裾も床を貫通させず
+                // 床の上で潰れて広がる高さで止める
+                if (floorY !== null && v.y < floorY + 0.004) v.y = floorY + 0.004;
                 v.applyMatrix4(inv);
                 posAttr.setXYZ(i, v.x, v.y, v.z);
             }
@@ -1163,10 +1174,12 @@ function updateSleeves() {
         const rootDropK = THREE.MathUtils.clamp((0.25 - dirU.y) / 1.2, 0, 1);
         let rootDrop = 0.012 + 0.058 * rootDropK;
         let rootOut = 0.008 + 0.020 * rootDropK;
-        if (currentMode === 'disheveled' && s.side === 1) {
+        if ((currentMode === 'disheveled' || currentMode === 'oneesan') && s.side === 1) {
             // 着崩れ：落ちた左肩では袖の生え際も下・外へずれて肩が露わになる
-            rootDrop += 0.082;
-            rootOut += 0.025;
+            // （お姉さん座りは健全向けに控えめ）
+            const k = currentMode === 'oneesan' ? 0.55 : 1;
+            rootDrop += 0.082 * k;
+            rootOut += 0.025 * k;
         }
         const sleeveRoot = S.clone().addScaledVector(lat, rootOut).add(new THREE.Vector3(0, -rootDrop, 0));
         const pts = [
@@ -1187,7 +1200,7 @@ function updateSleeves() {
         if (currentMode === 'cheek') slideK *= 0.3;
         // 座る時は余りが手の長さを超える分を前腕のたぐまりで吸収し、
         // 袖口が膝を越えて垂れ下がらないようにする
-        if (currentMode === 'sit' && excess > (shirtInfo.handLen || 0.16)) {
+        if ((currentMode === 'sit' || currentMode === 'oneesan') && excess > (shirtInfo.handLen || 0.16)) {
             slideK = Math.min(slideK, (shirtInfo.handLen || 0.16) / excess);
         }
         const effExcess = excess * slideK;
@@ -1199,22 +1212,24 @@ function updateSleeves() {
                 // 座る時は掌が太ももの上に伏せて指が膝側を向くため、
                 // 袖の余りも前腕の延長ではなく指の向きに沿わせる
                 // （でないと袖口が手を斜めに横切り、指が側面を貫通する）。
-                const excessDir = currentMode === 'sit'
+                const excessDir = currentMode === 'oneesan'
+                    ? toWorldDir(new THREE.Vector3(s.side * 0.20, -0.08, 1).normalize())
+                    : currentMode === 'sit'
                     ? toWorldDir(new THREE.Vector3(-s.side * 0.04, -0.10, 1).normalize())
                     : dirL;
                 // 手が水平に近い時だけ先端が少し垂れる（重力の弛み）。
                 // 座る時は太ももの上に乗るので垂れはわずかにする。
-                const sag = currentMode === 'sit' ? 0.004
+                const sag = (currentMode === 'sit' || currentMode === 'oneesan') ? 0.004
                     : effExcess * 0.20 * (1 - Math.abs(dirL.y));
                 // 親指は内側・前側へ張り出すため、余り部分の中心を
                 // そちらへ寄せて筒の中に収める
                 const front = toWorldDir(new THREE.Vector3(0, 0, 1));
                 const coverage = THREE.MathUtils.clamp(effExcess / (shirtInfo.handLen || 0.16), 0, 1);
                 const thumbShift = front.multiplyScalar(0.75).addScaledVector(lat, -0.45)
-                    .normalize().multiplyScalar(0.016 * coverage * (currentMode === 'sit' ? 0.5 : 1));
+                    .normalize().multiplyScalar(0.016 * coverage * ((currentMode === 'sit' || currentMode === 'oneesan') ? 0.5 : 1));
                 // 座る時は余った布が手の上で少し盛り上がり、太ももに
                 // めり込まずに乗る高さへ中心を持ち上げる
-                const lift = currentMode === 'sit' ? 0.018 : 0;
+                const lift = currentMode === 'oneesan' ? 0.010 : currentMode === 'sit' ? 0.018 : 0;
                 pts.push(off(W.clone().addScaledVector(excessDir, effExcess * 0.5)
                     .add(new THREE.Vector3(0, lift * 0.65 - sag * 0.4, 0)).addScaledVector(thumbShift, 0.6), 0.006));
                 pts.push(off(W.clone().addScaledVector(excessDir, effExcess)
@@ -1278,9 +1293,9 @@ function updateSleeves() {
             // 円筒のままでは太ももへめり込むため、肘から先を徐々に扁平にする
             // （Bはほぼ上下方向、Nはほぼ左右方向）。
             let flat = 1, wide = 1;
-            if (currentMode === 'sit') {
+            if (currentMode === 'sit' || currentMode === 'oneesan') {
                 const fk = THREE.MathUtils.smoothstep(u * L, sE, L);
-                flat = 1 - 0.45 * fk;
+                flat = 1 - (currentMode === 'oneesan' ? 0.55 : 0.45) * fk;
                 wide = 1 + 0.10 * fk;
             }
             rings.push({ c, T, N, B, flat, wide, r: radiusAt(u * L, isCuff || k === SEGS && false) });
@@ -1402,6 +1417,16 @@ function updateScene() {
 
     const a = lenderDims, b = personB.userData;
     const meta = POSES[currentMode] || POSES.stand;
+    // お姉さん座りは真正面の水平視点だと脚が床の帯に潰れて読めないため、
+    // 切り替えた時だけ少し上から見る角度へ合わせる（離れる時は真正面へ戻す）。
+    // 身長などの入力変更ではカメラを動かさない。
+    if (currentMode === 'oneesan' && prevMode !== 'oneesan') {
+        rotation.x = 0.52; rotation.y = 0; camDist = 1.65; flatZoomApplied = true;
+    } else if (currentMode !== 'oneesan' && prevMode === 'oneesan') {
+        rotation.x = 0; rotation.y = 0;
+        camDist = meta.flat ? 2.3 : 3.0; flatZoomApplied = !!meta.flat;
+    }
+    prevMode = currentMode;
     if (meta.flat && !flatZoomApplied) { camDist = 2.3; flatZoomApplied = true; }
     else if (!meta.flat && flatZoomApplied) {
         if (Math.abs(camDist - 2.3) < 0.01) camDist = 3.0;
@@ -1584,6 +1609,16 @@ function applyPose(t) {
             legDirs = side => [V(side * 0.12, 0.73, 0.62), V(side * 0.02, -0.77, 0.62)];
             armDirs = side => [V(side * 0.34, -0.80, 0.42), V(-side * 0.62, -0.38, 0.68)];
             break;
+        case 'oneesan':
+            // お姉さん座り：お尻を床に付け、正座寄りに膝の開きを狭めて太ももを前へ出し、
+            // 脛は膝から後ろへ畳む（足先が体の横に出るW字）。
+            // 両手は膝の間の前の床につき、腕はほぼ真っ直ぐ伸ばす。
+            bodyY = poseBaseY + breathe * 0.4;
+            legDirs = side => [V(side * 0.55, 0.14, 0.82), V(side * 0.35, -0.14, -0.93)];
+            armDirs = side => ikArm(side,
+                new THREE.Vector3(side * b.width * 0.50, b.legH + 0.015, b.height * 0.145),
+                new THREE.Vector3(side * 0.85, -0.10, -0.45));
+            break;
         case 'disheveled':
             // 着崩れ：元の片肩落ちと同じ。左肩が落ち、右手は裾を軽く引く
             armDirs = side => side > 0
@@ -1634,6 +1669,9 @@ function animate() {
     if (currentMode === 'cheek') {
         // うつ伏せ頬杖：顔を前に向けて少し見上げる
         personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.18, hB * 0.9)));
+    } else if (currentMode === 'oneesan') {
+        // お姉さん座り：少し上から見る角度に合わせて、顔を上げてこちらを見る
+        personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.38, hB * 0.9)));
     } else if (currentMode === 'stretch') {
         personB.headParts.lookAt(eyeB.clone().add(new THREE.Vector3(0, hB * 0.35, hB * 1.2)));
     } else if (currentMode === 'lying') {
