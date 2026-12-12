@@ -224,6 +224,7 @@
             <div class="input-item">
                 <select id="modeSelect" onchange="window.updateScene&&updateScene()">
                     <option value="stand" selected>立つ</option>
+                    <option value="disheveled">着崩れ</option>
                     <option value="wave">袖を振る</option>
                     <option value="sit">座る</option>
                     <option value="cheek">頬杖ついて足パタパタ</option>
@@ -285,6 +286,7 @@ const POSES = {
     gym:     { sit: 0.7,  center: 0.34, baseY: b => -(b.legH - b.height * 0.006) }, // お尻（胴体下端）が床に接地する高さ
     stretch: { sit: 0,    center: 0.62 },
     lying:   { sit: 0,    center: 0.14, centerZ: -0.08, flat: true, supine: true }, // 仰向け
+    disheveled: { sit: 0, center: 0.58, drop: true, open: 0.18, openKind: 'top', openEnd: 0.42 }, // 着崩れ：元の片肩落ちと同じ。胸元だけ少し開く
 };
 // 初期表示は真正面（3D身長比較ツールの正面と同じく x=0, y=0）
 const DEFAULT_ROT_3RD = { x: 0, y: 0 };
@@ -415,13 +417,17 @@ function createMannequin(color, heightCm, gender, name, role) {
     neck.position.y = h - headH - (neckH * 0.5);
     group.add(neck);
 
-    const torsoGeo = new THREE.BoxGeometry(torsoW, torsoH, torsoDepth);
-    // 肩先へ向けて胴体上端の角を落とし、シャツの肩線から肌が覗かないようにする
+    const torsoGeo = new THREE.BoxGeometry(torsoW, torsoH, torsoDepth, 6, 1, 2);
+    // 胴体上端は平らにせず、首元から肩先へ僧帽筋のように斜めに落とす。
+    // 平らな上端だと、特に男性の広い胴体で角がシャツの肩線より上へ出て、
+    // 襟の下に肌の三角形の穴が開いて見える。
     const torsoPos = torsoGeo.attributes.position;
     for (let i = 0; i < torsoPos.count; i++) {
         if (torsoPos.getY(i) > 0) {
-            torsoPos.setX(i, torsoPos.getX(i) * 0.78);
-            torsoPos.setZ(i, torsoPos.getZ(i) * 0.82);
+            const kx = Math.abs(torsoPos.getX(i)) / (torsoW / 2);
+            torsoPos.setY(i, torsoPos.getY(i) - torsoW * 0.15 * Math.pow(kx, 1.6));
+            torsoPos.setX(i, torsoPos.getX(i) * 0.70);
+            torsoPos.setZ(i, torsoPos.getZ(i) * 0.78);
         }
     }
     torsoGeo.computeVertexNormals();
@@ -639,7 +645,7 @@ function aimLimb(anchor, dirUpper, dirLower) {
     aim(anchor.joint, dirLower.clone().normalize().applyQuaternion(inv));
 }
 
-function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
+function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false, opts = {}) {
     const group = new THREE.Group();
     const baseColor = new THREE.Color(shirtColorHex);
     const darkColor = baseColor.clone().multiplyScalar(0.78);
@@ -647,7 +653,7 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
     // シャツは少し透過させて体のシルエットがうっすら透けるようにする。
     // depthWriteを有効にして袖・身頃・部品同士の前後関係が逆転しないようにし、
     // 身頃・袖は表面だけ描く（FrontSide）ことで裏面との二重描画による濃淡のムラを避ける。
-    const SHIRT_OPACITY = 0.88;
+    const SHIRT_OPACITY = 0.95;
     const mkMat = (col, side, emissiveK) => new THREE.MeshPhongMaterial({ color: col, emissive: col.clone().multiplyScalar(emissiveK), specular: 0x000000, side: side, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
     const shirtMat = new THREE.MeshPhongMaterial({ color: baseColor.clone().multiplyScalar(0.94), emissive: baseColor.clone().multiplyScalar(0.32), specular: 0x000000, side: THREE.FrontSide, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
     const darkMat = new THREE.MeshPhongMaterial({ color: darkColor, emissive: darkColor.clone().multiplyScalar(0.35), specular: 0x000000, side: THREE.DoubleSide, shininess: 0, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
@@ -685,7 +691,13 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
     const sleeveR = Math.max(a.armThick, b.armThick) / 2 + 0.030;
     const topY = b.legH + b.torsoH + 0.012;
     const hemY = topY - shirtLen;
-    const neckHalfW = b.headH * 0.40;
+    // 首回りは貸す人のシャツ寸法（身長の約8%が首回りの直径）で決める。
+    // 従来は着る人の頭基準で首の半径より2cm以上大きく、襟が首から浮いて
+    // 見えた。着る人が大きい場合は首に食い込まない下限、貸す人が大きい
+    // 場合は浮きすぎない上限で挟む。
+    const lenderNeckHalf = a.height * (a.gender === 'male' ? 0.040 : 0.038);
+    const wearerNeckR = b.headH * 0.30;
+    const neckHalfW = THREE.MathUtils.clamp(lenderNeckHalf, wearerNeckR + 0.006, wearerNeckR + 0.024);
 
     const lapY = b.legH + b.width * 0.22;
     const thighLen = b.legH / 2;
@@ -756,17 +768,37 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
     ];
     const SEG = 40;
     const smooth = (x, e0, e1) => { const k = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1); return k * k * (3 - 2 * k); };
-    const ringPoint = (pi, si) => {
-        const [t, wf, df] = profile[pi];
-        const th = (si / SEG) * Math.PI * 2;
+    // 前の開き：着崩れでは胸元だけ少し開いて、下では閉じる（元の片肩落ちと同じ）
+    const openAmt = opts.open || 0;
+    const gapAt = (t) => {
+        if (!openAmt) return 0;
+        const end = opts.openEnd || 0.4;
+        return openAmt * 1.55 * (1 - smooth(t, end * 0.55, end));
+    };
+    const profileAt = (t) => {
+        let i = 0;
+        while (i < profile.length - 2 && profile[i + 1][0] < t) i++;
+        const [t0, w0, d0] = profile[i];
+        const [t1, w1, d1] = profile[i + 1];
+        const f = THREE.MathUtils.clamp((t - t0) / Math.max(1e-6, t1 - t0), 0, 1);
+        const lerpN = (u, v) => (u === null || v === null) ? null : u + (v - u) * f;
+        return [lerpN(w0, w1), lerpN(d0, d1)];
+    };
+    const ringPointAt = (t, th) => {
+        const [wf, df] = profileAt(t);
         const c = Math.cos(th), s = Math.sin(th);
         // シャツテール：前後は長く、脇は短く持ち上げる
         const hemLift = shirtLen * 0.085 * Math.pow(Math.abs(c), 2.2) * Math.pow(t, 4);
         // 肩の生え際は首元から横へなだらかに落とす。身頃の脇だけを下げ、
         // 前後の襟元・胸の高さは変えずにドロップショルダーの肩線にする。
-        const shoulderEnvelope = smooth(t, 0.005, 0.075) * (1 - smooth(t, 0.22, 0.38));
-        const shoulderDrop = shirtLen * 0.108 * Math.pow(Math.abs(c), 3.6) * shoulderEnvelope;
-        const y = topY - t * shirtLen + hemLift - shoulderDrop;
+        // 落とし始めが早いと首元〜肩の面が胴体上端より下がり、肩に肌が
+        // 覗く。首元近くは僧帽筋の傾斜程度に保ち、肩先から落とす。
+        const shoulderEnvelope = smooth(t, 0.035, 0.11) * (1 - smooth(t, 0.22, 0.38));
+        const shoulderDrop = shirtLen * 0.098 * Math.pow(Math.abs(c), 3.6) * shoulderEnvelope;
+        // 首元〜肩先の上面は襟羽根の下に隙間ができないよう少し持ち上げ、
+        // 胴体上端が襟の下から覗く肌の穴を塞ぐ（前後中心では持ち上げない）
+        const shoulderLift = 0.009 * (1 - smooth(t, 0.02, 0.10)) * smooth(Math.abs(c), 0.30, 0.80);
+        const y = topY - t * shirtLen + hemLift - shoulderDrop + shoulderLift;
         let hw = wf === null ? neckHalfW : shirtHalfW * wf;
         let hd = df === null ? neckHalfW * 0.82 : shirtHalfD * df;
         // 布のたるみ（下に行くほど縦ジワが出る）
@@ -777,12 +809,18 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
         const frontness = Math.max(0, s);
         return drape(x, y, z, frontness);
     };
+    const ringPoint = (pi, si) => {
+        const t = profile[pi][0];
+        const gap = gapAt(t);
+        const th = Math.PI / 2 + gap / 2 + (si / SEG) * (Math.PI * 2 - gap);
+        return ringPointAt(t, th);
+    };
 
     const positions = [];
     const indices = [];
     for (let pi = 0; pi < profile.length; pi++) {
         for (let si = 0; si <= SEG; si++) {
-            const p = ringPoint(pi, si % SEG);
+            const p = ringPoint(pi, si);
             positions.push(p[0], p[1], p[2]);
         }
     }
@@ -798,9 +836,14 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
     bodyGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     bodyGeo.setIndex(indices);
     bodyGeo.computeVertexNormals();
-    group.add(new THREE.Mesh(bodyGeo, shirtMat));
+    const bodyMesh = new THREE.Mesh(bodyGeo, shirtMat);
+    bodyMesh.renderOrder = 10; // 身頃の外面を先に描いて深度を書く
+    group.add(bodyMesh);
     const bodyLining = new THREE.Mesh(bodyGeo, liningMat);
-    bodyLining.renderOrder = 9;
+    // 内面・前立て・ポケット等の部品は外面の後に描く。外面が深度を書くため、
+    // 半透明の外面越しに反対側の内面や部品が二重層として透けて見えず、
+    // 襟元・裾の開口から覗いた時だけ内側が明るく見える。
+    bodyLining.renderOrder = 12;
     group.add(bodyLining);
 
     // 裾の縁（ステッチ風の細い縁取り）
@@ -825,70 +868,79 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
     };
     {
         const pts = [];
-        for (let si = SEG / 2; si <= SEG; si++) {
-            const p = ringPoint(2, si % SEG);
+        for (let si = SEG / 4; si <= SEG * 3 / 4; si++) {
+            const p = ringPoint(2, si);
             pts.push(new THREE.Vector3(p[0], p[1] + 0.004, p[2]));
         }
         seamTube(pts, false, 60);
     }
 
-    const frontPoint = (t) => {
-        let i = 0;
-        while (i < profile.length - 2 && profile[i + 1][0] < t) i++;
-        const [t0, , d0] = profile[i];
-        const [t1, , d1] = profile[i + 1];
-        const f = THREE.MathUtils.clamp((t - t0) / Math.max(1e-6, t1 - t0), 0, 1);
-        const hd0 = d0 === null ? neckHalfW * 0.82 : shirtHalfD * d0;
-        const hd1 = d1 === null ? neckHalfW * 0.82 : shirtHalfD * d1;
-        const y = topY - t * shirtLen;
-        const z = hd0 + (hd1 - hd0) * f;
-        const p = drape(0, y, z, 1);
-        return new THREE.Vector3(p[0], p[1], p[2]);
+    // 前立て：開いた左右の前縁に沿う帯（閉じている所では中央で合わさる）
+    const edgePoint = (sign, t) => {
+        const th = Math.PI / 2 - sign * gapAt(t) / 2;
+        const p = ringPointAt(t, th);
+        const pIn = ringPointAt(t, th - sign * 0.14);
+        const pt = new THREE.Vector3(p[0], p[1], p[2]);
+        const inward = new THREE.Vector3(pIn[0] - p[0], pIn[1] - p[1], pIn[2] - p[2]).normalize();
+        const radial = new THREE.Vector3(pt.x, 0, pt.z);
+        if (radial.lengthSq() < 1e-6) radial.set(0, 0, 1);
+        radial.normalize();
+        return { pt, inward, radial };
     };
-
-    // 前立て（ボタン・ボタンホールが付く帯）
     const placketSamples = 24;
-    const placketPos = [];
-    const placketIdx = [];
-    const placketHalfW = 0.015;
-    let prevPt = null;
-    for (let i = 0; i <= placketSamples; i++) {
-        const t = 0.055 + (i / placketSamples) * 0.945;
-        const pt = frontPoint(t);
-        const nextPt = frontPoint(Math.min(1, t + 0.02));
-        const tangent = nextPt.clone().sub(prevPt || pt).normalize();
-        const normal = new THREE.Vector3(0, -tangent.z, tangent.y).normalize();
-        if (normal.z < 0 && sit < 0.5) normal.negate();
-        const c = pt.clone().add(normal.clone().multiplyScalar(0.004));
-        placketPos.push(c.x - placketHalfW, c.y, c.z, c.x + placketHalfW, c.y, c.z);
-        if (i > 0) {
-            const r = (i - 1) * 2;
-            placketIdx.push(r, r + 2, r + 1, r + 1, r + 2, r + 3);
+    [-1, 1].forEach(sign => {
+        const pos = [], idx = [];
+        for (let i = 0; i <= placketSamples; i++) {
+            const t = 0.012 + (i / placketSamples) * 0.988;
+            const { pt, inward, radial } = edgePoint(sign, t);
+            const w = 0.015 + 0.020 * THREE.MathUtils.clamp(gapAt(t) / 0.8, 0, 1);
+            const outer = pt.clone().addScaledVector(radial, 0.004);
+            const inner = outer.clone().addScaledVector(inward, w);
+            pos.push(outer.x, outer.y, outer.z, inner.x, inner.y, inner.z);
+            if (i > 0) {
+                const r = (i - 1) * 2;
+                idx.push(r, r + 2, r + 1, r + 1, r + 2, r + 3);
+            }
         }
-        prevPt = pt;
-    }
-    const placketGeo = new THREE.BufferGeometry();
-    placketGeo.setAttribute('position', new THREE.Float32BufferAttribute(placketPos, 3));
-    placketGeo.setIndex(placketIdx);
-    placketGeo.computeVertexNormals();
-    group.add(new THREE.Mesh(placketGeo, plackMat));
-
-    // 前立ての両端ステッチ
-    [-1, 1].forEach(sd => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        group.add(new THREE.Mesh(g, plackMat));
         const pts = [];
         for (let i = 0; i <= 16; i++) {
-            const t = 0.055 + (i / 16) * 0.945;
-            const pt = frontPoint(t);
-            const nextPt = frontPoint(Math.min(1, t + 0.02));
-            const tangent = nextPt.clone().sub(pt).normalize();
-            const normal = new THREE.Vector3(0, -tangent.z, tangent.y).normalize();
-            pts.push(pt.clone().add(normal.multiplyScalar(0.0055)).add(new THREE.Vector3(sd * placketHalfW, 0, 0)));
+            const t = 0.012 + (i / 16) * 0.988;
+            const { pt, inward, radial } = edgePoint(sign, t);
+            const w = 0.015 + 0.020 * THREE.MathUtils.clamp(gapAt(t) / 0.8, 0, 1);
+            pts.push(pt.clone().addScaledVector(radial, 0.0055).addScaledVector(inward, w));
         }
         seamTube(pts, false, 40);
     });
 
-    // ボタン素材（カフス用。前ボタンは付けない）
+    // ボタン素材（前ボタン・カフス用）
     const buttonMat = new THREE.MeshPhongMaterial({ color: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45), emissive: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45).multiplyScalar(0.22), specular: 0x222222, shininess: 25, transparent: true, opacity: SHIRT_OPACITY, depthWrite: true });
+
+    // 前ボタン：現実のシャツ通り、第一ボタンは襟元から約5.5cm下、
+    // 以後は約9cm間隔で裾の約9cm上まで（171.5cm貸与では7個）。
+    // 閉じている所では前立ての中心（体の中心線）に並び、着崩れで胸元が
+    // 開く所では開いた右前立ての中心に沿って、外れた状態として見える。
+    for (let d = 0.055; d <= shirtLen - 0.085; d += 0.09) {
+        const t = d / shirtLen;
+        const { pt, inward, radial } = edgePoint(-1, t);
+        // 布面の法線（座る・体育座りで前身頃が倒れる所でも面に沿わせる）
+        const pt2 = edgePoint(-1, Math.min(1, t + 0.012)).pt;
+        const tangent = pt2.sub(pt).normalize();
+        const normal = new THREE.Vector3().crossVectors(inward, tangent).normalize();
+        if (normal.dot(radial) < 0) normal.negate();
+        const gap = gapAt(t);
+        const placketW = 0.015 + 0.020 * THREE.MathUtils.clamp(gap / 0.8, 0, 1);
+        const centerOff = (placketW / 2) * THREE.MathUtils.clamp(gap / 0.18, 0, 1);
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0058, 0.0058, 0.0035, 14), buttonMat);
+        // 前立て表面（法線方向+4mm）に底面が接する高さへ置く
+        btn.position.copy(pt).addScaledVector(normal, 0.0052).addScaledVector(inward, centerOff);
+        btn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+        group.add(btn);
+    }
 
     // ===== 襟（台襟＋折り返しの襟羽根） =====
     // 羽根は身頃の輪郭まで広げず、首の楕円から一定幅で折り返す。
@@ -902,7 +954,7 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
             c, s
         ];
     };
-    const collarFrontGap = 0.36; // 前中心の開き（左右の先端が前立て脇に来る幅）
+    const collarFrontGap = 0.36 + openAmt * 0.68; // 前中心の開き（胸元の開きに追随）
     const collarStandTopY = topY + 0.015;
     // 台襟（首に沿って立ち上がる帯）。上端は少しだけ外へ逃がして折り返しに繋げる
     {
@@ -943,13 +995,13 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
             const leafW = 0.021 + 0.004 * sideK + 0.003 * backK;
             let ox = ix + Math.sign(c) * leafW * Math.pow(sideK, 0.65);
             let oz = iz + Math.sign(sn) * leafW * Math.pow(Math.abs(sn), 0.65);
-            let oy = collarStandTopY - 0.028 - 0.007 * sideK - 0.014 * Math.pow(frontK, 2.0);
+            let oy = collarStandTopY - 0.020 - 0.005 * sideK - 0.016 * Math.pow(frontK, 2.0) + 0.004 * backK;
             // 前の先端：前立ての脇（x=±2.6cm）で胸まで垂れる尖りへ寄せる
             const tipK = smooth(Math.abs(2 * u - 1), 0.78, 1.0);
             if (tipK > 0) {
-                const tipX = (u < 0.5 ? -1 : 1) * 0.023;
-                const tipY = topY - 0.060;
-                const tipZ = shirtHalfD * 0.99 + 0.010;
+                const tipX = (u < 0.5 ? -1 : 1) * (0.023 + openAmt * 0.085);
+                const tipY = topY - 0.060 - openAmt * 0.045;
+                const tipZ = shirtHalfD * 0.99 + 0.010 - openAmt * 0.045;
                 ox = ox + (tipX - ox) * tipK;
                 oy = oy + (tipY - oy) * tipK;
                 oz = oz + (tipZ - oz) * tipK;
@@ -978,50 +1030,64 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false) {
         group.add(new THREE.Mesh(g, collarMat));
         seamTube(edge, false, 180);
     }
-    // 肩ヨーク：首元から肩先へなだらかに下がる面で、腕の付け根上部を覆う。
-    // 肩先は首元より低くし、水平な肩線にはしない。
+    // 胸ポケット：着る人の左胸。平らな箱ではなく、身頃の曲面に沿う布片として
+    // 貼る（角が浮いたり埋まったりしないよう、身頃表面から一定距離で追随）。
     {
-        const yokeMat = mkMat(baseColor.clone().multiplyScalar(0.94), THREE.DoubleSide, 0.32);
-        [-1, 1].forEach(side => {
+        const pocketCenterTh = Math.PI / 2 - gapAt(0.36) / 2 - 0.55;
+        const mkPatch = (t0, t1, off, mat) => {
             const NU = 10, NV = 8, pos = [], idx = [];
-            for (let iu = 0; iu <= NU; iu++) {
-                const u = iu / NU;
-                const x = side * (0.038 + u * (shirtHalfW * 0.92 - 0.038));
-                for (let iv = 0; iv <= NV; iv++) {
-                    const v = iv / NV * 2 - 1;
-                    const z = v * shirtHalfD * 0.86;
-                    const y = topY + 0.006 - 0.052 * smooth(u, 0, 1) - 0.010 * v * v
-                        + 0.006 * Math.sin(Math.PI * u) * (1 - v * v);
-                    pos.push(x, y, z);
+            for (let iv = 0; iv <= NV; iv++) {
+                const t = t0 + (t1 - t0) * (iv / NV);
+                for (let iu = 0; iu <= NU; iu++) {
+                    const th = pocketCenterTh + (iu / NU - 0.5) * 0.62;
+                    const pt = ringPointAt(t, th);
+                    const radial = new THREE.Vector3(pt[0], 0, pt[2]);
+                    if (radial.lengthSq() < 1e-6) radial.set(0, 0, 1);
+                    radial.normalize();
+                    pos.push(pt[0] + radial.x * off, pt[1], pt[2] + radial.z * off);
                 }
             }
-            for (let iu = 0; iu < NU; iu++) {
-                for (let iv = 0; iv < NV; iv++) {
-                    const a = iu * (NV + 1) + iv, b = a + NV + 1;
-                    idx.push(a, b, a + 1, a + 1, b, b + 1);
+            for (let iv = 0; iv < NV; iv++) {
+                for (let iu = 0; iu < NU; iu++) {
+                    const a = iv * (NU + 1) + iu, b = a + 1, c = a + NU + 1, d = c + 1;
+                    idx.push(a, c, b, b, c, d);
                 }
             }
             const g = new THREE.BufferGeometry();
             g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
             g.setIndex(idx);
             g.computeVertexNormals();
-            group.add(new THREE.Mesh(g, yokeMat));
+            group.add(new THREE.Mesh(g, mat));
+        };
+        mkPatch(0.305, 0.425, 0.0035, plackMat); // ポケット本体（上端は胸の高さ）
+        mkPatch(0.305, 0.325, 0.005, darkMat);   // 上端の折り返し
+    }
+    if (opts.drop) {
+        // 着崩れ：左肩（+x）側ほど下へずらし、裾へ向けてなだらかに戻す（元の片肩落ちと同じ）。
+        // 襟・ポケットも一緒に落ちるよう全頂点へ掛ける。
+        const done = new Set();
+        group.traverse(obj => {
+            if (!obj.isMesh || done.has(obj.geometry.uuid)) return;
+            done.add(obj.geometry.uuid);
+            obj.updateMatrix();
+            const posAttr = obj.geometry.attributes.position;
+            const inv = obj.matrix.clone().invert();
+            const v = new THREE.Vector3();
+            for (let i = 0; i < posAttr.count; i++) {
+                v.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrix);
+                const f = smooth(v.x, -0.03, shirtHalfW * 0.9)
+                    * (0.25 + 0.75 * smooth(v.y, hemY, topY - 0.05));
+                v.y -= 0.095 * f;
+                v.x += 0.020 * f * smooth(v.y, topY - 0.25, topY);
+                v.applyMatrix4(inv);
+                posAttr.setXYZ(i, v.x, v.y, v.z);
+            }
+            posAttr.needsUpdate = true;
+            obj.geometry.computeVertexNormals();
         });
     }
-    // 胸ポケット（上端の折り返し付き）
-    const pocketY = topY - shirtLen * 0.36;
-    const pocketP = drape(shirtHalfW * 0.44, pocketY, shirtHalfD * 0.95, 0.8);
-    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.086, 0.007), plackMat);
-    pocket.position.set(pocketP[0], pocketP[1], pocketP[2]);
-    pocket.rotation.y = 0.18;
-    group.add(pocket);
-    const pocketHem = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.013, 0.0095), darkMat);
-    pocketHem.position.set(pocketP[0], pocketP[1] + 0.0365, pocketP[2] + 0.0008);
-    pocketHem.rotation.y = 0.18;
-    group.add(pocketHem);
-
-    // 不透明なマネキンの後にシャツを描く（内面は外面の直前）
-    group.traverse(obj => { if (obj.isMesh && obj.renderOrder === 0) obj.renderOrder = 10; });
+    // 不透明なマネキンの後にシャツを描く（内面は外面の後。上の注記参照）
+    group.traverse(obj => { if (obj.isMesh && obj.renderOrder === 0) obj.renderOrder = 11; });
     return { group, shirtLen, sleeveLen, sleeveExcess, handLen, sleeveR, hemY, topY, shirtMat, darkMat, liningMat, cuffMat, buttonMat, seamMat, opacity: SHIRT_OPACITY };
 }
 
@@ -1054,8 +1120,8 @@ function buildSleeves(shirt) {
         [s.body, s.bodyLining, s.cuff, s.cuffRim, s.cuffBtn].forEach(m => { m.frustumCulled = false; group.add(m); });
         return s;
     });
-    group.traverse(obj => { if (obj.isMesh) obj.renderOrder = 10; });
-    sleeves.forEach(s => { s.bodyLining.renderOrder = 9; });
+    group.traverse(obj => { if (obj.isMesh) obj.renderOrder = 11; });
+    sleeves.forEach(s => { s.body.renderOrder = 10; s.bodyLining.renderOrder = 12; }); // 袖も同じ（開口からだけ内側が見える）
     return { group, sleeves, SEGS, RAD, CUFF_SEGS };
 }
 
@@ -1095,8 +1161,13 @@ function updateSleeves() {
         // 約7cm落として肩先が首元よりはっきり低くなるようにし、腕を上げる時は
         // 落とし量を減らして付け根が身頃から離れないようにする。
         const rootDropK = THREE.MathUtils.clamp((0.25 - dirU.y) / 1.2, 0, 1);
-        const rootDrop = 0.012 + 0.058 * rootDropK;
-        const rootOut = 0.008 + 0.020 * rootDropK;
+        let rootDrop = 0.012 + 0.058 * rootDropK;
+        let rootOut = 0.008 + 0.020 * rootDropK;
+        if (currentMode === 'disheveled' && s.side === 1) {
+            // 着崩れ：落ちた左肩では袖の生え際も下・外へずれて肩が露わになる
+            rootDrop += 0.082;
+            rootOut += 0.025;
+        }
         const sleeveRoot = S.clone().addScaledVector(lat, rootOut).add(new THREE.Vector3(0, -rootDrop, 0));
         const pts = [
             S.clone().addScaledVector(lat, -0.040).addScaledVector(dirU, -0.035).add(new THREE.Vector3(0, -0.030, 0)),
@@ -1342,7 +1413,7 @@ function updateScene() {
         poseBaseY = meta.baseY ? meta.baseY(b) : 0;
     }
 
-    shirtInfo = buildShirt(a, b, inp.shirtColor, meta.sit, poseBaseY < 0 ? -poseBaseY : null, currentMode === 'gym');
+    shirtInfo = buildShirt(a, b, inp.shirtColor, meta.sit, poseBaseY < 0 ? -poseBaseY : null, currentMode === 'gym', meta);
 
     // 右下ラベル（A着る人→B貸す人の順、名前が空ならA／B。
     // 入力変更・入れ替えは updateScene 経由で追従。
@@ -1444,6 +1515,21 @@ function applyPose(t) {
         return [upper, lower];
     };
 
+    const ikArm = (side, wrist, poleVec) => {
+        const shoulder = new THREE.Vector3(side * b.shoulderW, b.shoulderY, 0);
+        const half = b.armLen / 2;
+        const d = wrist.clone().sub(shoulder);
+        const D = Math.min(d.length(), half * 2 * 0.999);
+        const dir = d.normalize();
+        const angA = Math.acos(THREE.MathUtils.clamp(D / (half * 2), -1, 1));
+        const pole = poleVec.clone();
+        const w = pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+        const upper = dir.clone().multiplyScalar(Math.cos(angA)).addScaledVector(w, Math.sin(angA)).normalize();
+        const elbow = shoulder.clone().addScaledVector(upper, half);
+        const lower = wrist.clone().sub(elbow).normalize();
+        return [upper, lower];
+    };
+
     switch (currentMode) {
         case 'wave':
             armDirs = side => side === 1
@@ -1497,6 +1583,13 @@ function applyPose(t) {
             // 腕は脛の前で回す
             legDirs = side => [V(side * 0.12, 0.73, 0.62), V(side * 0.02, -0.77, 0.62)];
             armDirs = side => [V(side * 0.34, -0.80, 0.42), V(-side * 0.62, -0.38, 0.68)];
+            break;
+        case 'disheveled':
+            // 着崩れ：元の片肩落ちと同じ。左肩が落ち、右手は裾を軽く引く
+            armDirs = side => side > 0
+                ? [V(0.26, -1, 0.05), V(0.15, -1, 0.12)]
+                : ikArm(side, new THREE.Vector3(-0.10, shirtInfo.hemY + 0.04, 0.15),
+                        new THREE.Vector3(side * 0.8, -0.2, -0.5));
             break;
         case 'lying':
             // 仰向けで寝転がる。膝を少し曲げて脚を伸ばす。
