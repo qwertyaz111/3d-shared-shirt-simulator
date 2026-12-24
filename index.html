@@ -370,7 +370,8 @@ function swapAB() {
 }
 
 function bodyDimensions(heightCm, gender) {
-    const h = heightCm * 0.01;
+    // 頭球の上端が入力身長に一致するよう、形・比率そのままで全体を縮小（従来の頭頂は入力身長の1.039倍）
+    const h = heightCm * 0.01 / 1.039;
     const headH = h * 0.13;
     const neckH = h * 0.05;
     const torsoH = h * 0.37;
@@ -383,7 +384,7 @@ function bodyDimensions(heightCm, gender) {
     const shoulderY = legH + torsoH - (torsoW * 0.15);
     const armLen = h * 0.38;
     // 手長は手の大きさ比較シミュレーターの推定式（cm→m）
-    const handLen = (gender === 'male' ? heightCm * 0.096 + 2.0 : heightCm * 0.088 + 2.7) / 100;
+    const handLen = (gender === 'male' ? heightCm * 0.096 + 2.0 : heightCm * 0.088 + 2.7) / 100 / 1.039;
     return {
         height: h, eyeY: eyeY, depth: torsoDepth, width: torsoW,
         armThick: armThickness, legH: legH, torsoH: torsoH, headH: headH, neckH: neckH,
@@ -560,7 +561,7 @@ function handThumbPts() {
 function addHands(person) {
     const dims = person.userData;
     // ほっぺ包み版と同じ手の大きさ推定式
-    const handCm = dims.gender === 'male' ? dims.height * 100 * 0.096 + 2.0 : dims.height * 100 * 0.088 + 2.7;
+    const handCm = dims.handLen * 100;
     const k = Math.min(30, Math.max(9, handCm)) / HAND_BASE;
     const palmGeo = roundedPalmGeo(HAND_PALM.w, HAND_PALM.l, HAND_PALM.t, 1.0, 8);
     const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1);
@@ -696,7 +697,7 @@ function buildShirt(a, b, shirtColorHex, sit, floorY = null, gym = false, opts =
     const shoulderDrop = Math.max(0, shirtShoulderHalf - wearerShoulderHalf);
     const sleeveExcess = shirtSleeveLen + shoulderDrop - wearerArmLen;
     // 手の長さ（ほっぺ包み版の推定式と同じ）
-    const handLen = (b.gender === 'male' ? b.height * 100 * 0.096 + 2.0 : b.height * 100 * 0.088 + 2.7) / 100;
+    const handLen = b.handLen;
     // 既存の袖描画・info計算が使う形に合わせ、マネキンの腕長へ実効の余りを足す
     const sleeveLen = b.armLen + sleeveExcess;
     const sleeveR = Math.max(a.armThick, b.armThick) / 2 + 0.030;
@@ -1526,7 +1527,7 @@ function applyPose(t) {
     // お座り側は手の造形がないため前腕の先端がその位置に来るが、こちらは
     // 掌中心がその位置に来るよう手首を指方向と逆へ少し戻す。
     const sitArms = side => {
-        const handLen = (b.gender === 'male' ? b.height * 100 * 0.096 + 2.0 : b.height * 100 * 0.088 + 2.7) / 100;
+        const handLen = b.handLen;
         const fingerDir = V(-side * 0.04, -0.10, 1);
         const palm = new THREE.Vector3(side * b.width * 0.25, b.legH + b.width * 0.27, b.legH * 0.275);
         const wrist = palm.addScaledVector(fingerDir, -handLen * 0.28);
